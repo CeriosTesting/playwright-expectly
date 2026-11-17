@@ -1,7 +1,9 @@
 {
+	"extends": ["./.oxlintrc.playwright-recommended.json"],
 	"options": {
 		"typeAware": true
 	},
+	"jsPlugins": ["eslint-plugin-playwright"],
 	"plugins": ["promise", "vitest", "eslint", "typescript"],
 	"rules": {
 		"eslint/complexity": ["error", { "max": 15 }],
@@ -16,7 +18,11 @@
 		"typescript/no-explicit-any": "error",
 		"typescript/no-misused-promises": "error",
 		"typescript/no-unnecessary-type-assertion": "error",
+		"typescript/no-unused-vars": "error",
 		"typescript/prefer-nullish-coalescing": "error",
-		"typescript/require-await": "error"
+		"typescript/require-await": "error",
+
+		"playwright/expect-expect": "off",
+		"playwright/no-skipped-test": "warn"
 	}
 }
