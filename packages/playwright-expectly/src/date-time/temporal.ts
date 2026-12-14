@@ -1,7 +1,7 @@
+import { Temporal as PolyfillTemporal } from "temporal-polyfill/full/implementation";
 // The `implementation` entry is always the polyfill; the package root would return any global Temporal.
 // The `full` build adds the non-ISO calendars (hebrew, islamic, persian, japanese, …).
 import type { Temporal as TemporalTypes } from "temporal-polyfill/full/implementation";
-import { Temporal as PolyfillTemporal } from "temporal-polyfill/full/implementation";
 
 import type {
 	TemporalDurationLike,

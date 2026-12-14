@@ -1,8 +1,8 @@
-import type { MatcherReturnType } from "@cerios/playwright-expectly-core";
 import { withMatcherState } from "@cerios/playwright-expectly-core";
+import type { MatcherReturnType } from "@cerios/playwright-expectly-core";
+import { expect as baseExpect } from "@playwright/test";
 import type { Expect } from "@playwright/test";
 import type { ExpectMatcherState } from "@playwright/test";
-import { expect as baseExpect } from "@playwright/test";
 
 import { isPromiseLike } from "./matchers/common-utils";
 import { isEqual, isStrictEqual } from "./matchers/equality";
@@ -342,7 +342,7 @@ export const expectlyAnyMatchers = withMatcherState({
 
 		if (optionsValidationError) {
 			return {
-				message: () => {
+				message: (): string => {
 					const hint = this.utils.matcherHint(assertionName, undefined, undefined, {
 						isNot: this.isNot,
 					});

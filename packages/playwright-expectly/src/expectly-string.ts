@@ -1,11 +1,10 @@
 import { withMatcherState } from "@cerios/playwright-expectly-core";
-import type { Expect, ExpectMatcherState } from "@playwright/test";
 import { expect as baseExpect } from "@playwright/test";
+import type { Expect, ExpectMatcherState } from "@playwright/test";
 
 import { assertExpectedString, assertReceivedType } from "./matchers/common-utils";
 import { isEqual } from "./matchers/equality";
 import type { ExpectlyMatcherResult } from "./matchers/matcher-result";
-import type { UrlValidationOptions, UUIDVersion } from "./matchers/text-validation-utils";
 import { matchesPattern } from "./matchers/text-validation-utils";
 import {
 	assertUUIDVersion,
@@ -16,6 +15,7 @@ import {
 	isValidUrl,
 	isValidUUID,
 } from "./matchers/text-validation-utils";
+import type { UrlValidationOptions, UUIDVersion } from "./matchers/text-validation-utils";
 
 /**
  * Expectly Custom matchers for string validations.

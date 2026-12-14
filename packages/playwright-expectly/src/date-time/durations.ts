@@ -1,6 +1,6 @@
 import { normalize } from "./inputs";
-import type { Duration, PlainDate, TemporalDurationLike, ZonedDateTime } from "./temporal";
 import { getTemporal, temporalKind, toActiveDuration } from "./temporal";
+import type { Duration, PlainDate, TemporalDurationLike, ZonedDateTime } from "./temporal";
 import type { DurationInput, RelativeToInput } from "./types";
 
 const DURATION_UNITS = [

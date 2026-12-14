@@ -1,7 +1,7 @@
 import { assertLocators, hasElements, runPolledMatcher, withMatcherState } from "@cerios/playwright-expectly-core";
 import { PollOptions } from "@cerios/playwright-expectly-core";
-import type { Expect, ExpectMatcherState } from "@playwright/test";
 import { expect as baseExpect, errors, Locator } from "@playwright/test";
+import type { Expect, ExpectMatcherState } from "@playwright/test";
 
 type StabilityOptions = Pick<PollOptions, "timeout"> & {
 	stabilityDuration?: number;

@@ -1,8 +1,8 @@
-import type { LocatorSnapshot } from "@cerios/playwright-expectly-core";
 import { locatorNotFoundMessage, pollLocators, withMatcherState } from "@cerios/playwright-expectly-core";
 import { PollOptions } from "@cerios/playwright-expectly-core";
-import type { Expect, ExpectMatcherState } from "@playwright/test";
+import type { LocatorSnapshot } from "@cerios/playwright-expectly-core";
 import { expect as baseExpect, Locator } from "@playwright/test";
+import type { Expect, ExpectMatcherState } from "@playwright/test";
 
 import type { ExpectlyMatcherResult } from "../matchers/matcher-result";
 import { matchesPattern } from "../matchers/text-validation-utils";

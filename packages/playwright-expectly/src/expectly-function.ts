@@ -1,6 +1,6 @@
 import { withMatcherState } from "@cerios/playwright-expectly-core";
-import type { Expect, ExpectMatcherState } from "@playwright/test";
 import { expect as baseExpect } from "@playwright/test";
+import type { Expect, ExpectMatcherState } from "@playwright/test";
 
 import { isPromiseLike } from "./matchers/common-utils";
 import type { ExpectlyMatcherResult } from "./matchers/matcher-result";
@@ -49,7 +49,7 @@ function thrownResult(
 	const pass = typeMatches && messageMatches;
 
 	return {
-		message: () => {
+		message: (): string => {
 			const hint = state.utils.matcherHint(
 				assertionName,
 				undefined,

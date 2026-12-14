@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { withMatcherState } from "@cerios/playwright-expectly-core";
-import type { Expect } from "@playwright/test";
 import { expect as baseExpect } from "@playwright/test";
+import type { Expect } from "@playwright/test";
 
 import { assertReceivedType } from "./matchers/common-utils";
 

@@ -1,11 +1,10 @@
-import type { LocatorPollResult, LocatorSnapshot } from "@cerios/playwright-expectly-core";
 import { locatorNotFoundMessage, pollLocators, withMatcherState } from "@cerios/playwright-expectly-core";
 import { PollOptions } from "@cerios/playwright-expectly-core";
-import type { Expect, ExpectMatcherState } from "@playwright/test";
+import type { LocatorPollResult, LocatorSnapshot } from "@cerios/playwright-expectly-core";
 import { expect as baseExpect, Locator } from "@playwright/test";
+import type { Expect, ExpectMatcherState } from "@playwright/test";
 
 import { assertExpectedString } from "../matchers/common-utils";
-import type { UrlValidationOptions, UUIDVersion } from "../matchers/text-validation-utils";
 import { matchesPattern } from "../matchers/text-validation-utils";
 import {
 	assertUUIDVersion,
@@ -20,6 +19,7 @@ import {
 	isValidUUID,
 	toTitleCase,
 } from "../matchers/text-validation-utils";
+import type { UrlValidationOptions, UUIDVersion } from "../matchers/text-validation-utils";
 
 type TextPollResult = { pass: boolean; actual: string; snapshot: LocatorSnapshot<string> | undefined };
 

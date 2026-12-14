@@ -4,7 +4,6 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import type { DuplicateMatcherReport, ExpectLike, MatcherSource } from "./matcher-duplicates-check";
 import {
 	findDuplicateMatchers,
 	formatDuplicateMatcherReport,
@@ -12,6 +11,7 @@ import {
 	isMatcherDictionary,
 	playwrightBuiltinMatcherNames,
 } from "./matcher-duplicates-check";
+import type { DuplicateMatcherReport, ExpectLike, MatcherSource } from "./matcher-duplicates-check";
 
 export type CheckMatchersIo = {
 	/** The project to check; defaults to `process.cwd()`. */

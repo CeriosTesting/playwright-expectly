@@ -1,7 +1,7 @@
 import { assertLocators, withMatcherState, runPolledMatcher } from "@cerios/playwright-expectly-core";
 import { PollOptions } from "@cerios/playwright-expectly-core";
-import type { Expect } from "@playwright/test";
 import { expect as baseExpect, Locator } from "@playwright/test";
+import type { Expect } from "@playwright/test";
 
 /** Counts the matching elements that Playwright considers visible, without waiting for any of them. */
 export async function countVisibleElements(locator: Locator): Promise<number> {

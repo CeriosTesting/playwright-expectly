@@ -1,5 +1,5 @@
-import type { Expect } from "@playwright/test";
 import { expect as baseExpect } from "@playwright/test";
+import type { Expect } from "@playwright/test";
 
 import { expectlyLocatorAttributesMatchers } from "./expectly-locator-attributes";
 import { expectlyLocatorCountMatchers } from "./expectly-locator-count";

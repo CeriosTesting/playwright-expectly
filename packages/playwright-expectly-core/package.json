@@ -40,9 +40,9 @@
 		"test": "echo \"No tests for core package\""
 	},
 	"devDependencies": {
-		"@playwright/test": "^1.64.1",
-		"@types/node": "^26.6.5",
-		"tsdown": "^0.23.1",
+		"@playwright/test": "^1.66.0",
+		"@types/node": "^26.6.12",
+		"tsdown": "^0.23.10",
 		"typescript": "^7.0.2"
 	},
 	"peerDependencies": {

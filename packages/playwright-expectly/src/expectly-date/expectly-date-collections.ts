@@ -1,6 +1,5 @@
 import { withMatcherState } from "@cerios/playwright-expectly-core";
 
-import type { Point } from "../date-time/compare";
 import {
 	addToPoint,
 	alignPoints,
@@ -12,11 +11,12 @@ import {
 	pointKey,
 	rangeEnd,
 } from "../date-time/compare";
+import type { Point } from "../date-time/compare";
 import { formatDuration, nonNegativeDuration } from "../date-time/durations";
-import type { NormalizedDateTime } from "../date-time/inputs";
 import { normalize } from "../date-time/inputs";
-import type { Duration, PlainDate } from "../date-time/temporal";
+import type { NormalizedDateTime } from "../date-time/inputs";
 import { ISO_CALENDAR, getTemporal } from "../date-time/temporal";
+import type { Duration, PlainDate } from "../date-time/temporal";
 import type {
 	CalendarFieldOptions,
 	DateInput,

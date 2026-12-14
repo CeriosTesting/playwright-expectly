@@ -1,7 +1,7 @@
-import type { MatcherReturnType } from "@cerios/playwright-expectly-core";
 import { PollOptions } from "@cerios/playwright-expectly-core";
-import type { ExpectMatcherState, Locator } from "@playwright/test";
+import type { MatcherReturnType } from "@cerios/playwright-expectly-core";
 import { expect as baseExpect } from "@playwright/test";
+import type { ExpectMatcherState, Locator } from "@playwright/test";
 
 import { expectlyAnyMatchers } from "./expectly-any";
 import { expectlyCollectionMatchers } from "./expectly-collection";
@@ -12,8 +12,8 @@ import { expectlyNumberArrayMatchers } from "./expectly-number-array";
 import { expectlyObjectArrayMatchers } from "./expectly-object-array";
 import { expectlyPageMatchers } from "./expectly-page";
 import { expectlyResponseMatchers } from "./expectly-response";
-import type { ExpectWithReturn } from "./expectly-return";
 import { withReturn } from "./expectly-return";
+import type { ExpectWithReturn } from "./expectly-return";
 import { expectlyStringMatchers } from "./expectly-string";
 import { expectlyStringArrayMatchers } from "./expectly-string-array";
 import { tagMatcherOrigin } from "./matcher-origin";

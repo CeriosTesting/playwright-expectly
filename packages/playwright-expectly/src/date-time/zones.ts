@@ -1,7 +1,7 @@
-import type { AbsoluteDateTime, NormalizedDateTime } from "./inputs";
 import { KIND_NAMES, isAbsolute, normalize } from "./inputs";
-import type { Instant, PlainDate, PlainDateTime, PlainTime, ZonedDateTime } from "./temporal";
+import type { AbsoluteDateTime, NormalizedDateTime } from "./inputs";
 import { ISO_CALENDAR, getTemporal, validateCalendar } from "./temporal";
+import type { Instant, PlainDate, PlainDateTime, PlainTime, ZonedDateTime } from "./temporal";
 import type { InstantInput } from "./types";
 
 const OFFSET_TIME_ZONE = /^[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?$/;

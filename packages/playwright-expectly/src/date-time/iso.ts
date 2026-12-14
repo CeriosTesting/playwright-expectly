@@ -1,5 +1,5 @@
-import type { Instant, PlainDate, PlainDateTime, PlainTime, ZonedDateTime } from "./temporal";
 import { getTemporal } from "./temporal";
+import type { Instant, PlainDate, PlainDateTime, PlainTime, ZonedDateTime } from "./temporal";
 
 export type ISOKind = "date" | "time" | "localDateTime" | "instant" | "zonedDateTime";
 

@@ -5,8 +5,8 @@ import { type APIResponse, expect, test } from "@playwright/test";
 
 import { getRejectedError, stripAnsi } from "../../../tests/common/assertion-utils";
 import { expectly } from "../src/expectly";
-import type { HttpStatusClass } from "../src/expectly-response";
 import { expectlyResponse } from "../src/expectly-response";
+import type { HttpStatusClass } from "../src/expectly-response";
 
 let server: Server;
 let baseURL: string;

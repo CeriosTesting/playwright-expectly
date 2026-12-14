@@ -1,7 +1,7 @@
 import { locatorNotFoundMessage, pollLocators, withMatcherState } from "@cerios/playwright-expectly-core";
 import { PollOptions } from "@cerios/playwright-expectly-core";
-import type { Expect } from "@playwright/test";
 import { expect as baseExpect, Locator } from "@playwright/test";
+import type { Expect } from "@playwright/test";
 
 import { type FuzzyOptions, fuzzyScore, validateExpected, validateThreshold } from "./fuzzy-score";
 

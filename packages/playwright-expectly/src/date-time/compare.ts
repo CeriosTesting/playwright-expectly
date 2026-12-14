@@ -1,8 +1,8 @@
 import { elapsedNanoseconds, formatDuration, formatElapsed } from "./durations";
-import type { NormalizedDateTime } from "./inputs";
 import { KIND_NAMES, isAbsolute } from "./inputs";
-import type { Duration, PlainDate, PlainDateTime, ZonedDateTime } from "./temporal";
+import type { NormalizedDateTime } from "./inputs";
 import { ISO_CALENDAR, getTemporal } from "./temporal";
+import type { Duration, PlainDate, PlainDateTime, ZonedDateTime } from "./temporal";
 import { preferredTimeZone, toInstant, validateTimeZone } from "./zones";
 
 /** A value on a common timeline: absolute timestamps (placed in one zone) or same-kind local values. */

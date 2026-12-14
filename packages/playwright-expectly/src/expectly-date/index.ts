@@ -1,5 +1,5 @@
-import type { Expect } from "@playwright/test";
 import { expect as baseExpect } from "@playwright/test";
+import type { Expect } from "@playwright/test";
 
 import { expectlyDateCalendarMatchers } from "./expectly-date-calendar";
 import { expectlyDateChronologyMatchers } from "./expectly-date-chronology";

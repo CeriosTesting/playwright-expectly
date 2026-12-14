@@ -508,7 +508,7 @@ function proxyNot<TMatchers>(
 	forwarder: MatcherForwarder | undefined,
 ): object {
 	return new Proxy(typeof nativeNot === "object" && nativeNot !== null ? nativeNot : {}, {
-		get(not, key, receiver) {
+		get(not, key, receiver): unknown {
 			if (typeof key === "string" && TYPED_ASSERTIONS.has(key)) return typedAssertion(target, key, true, forwarder);
 			return Reflect.get(not, key, receiver);
 		},
@@ -554,7 +554,7 @@ function boxedPollMatcher(
 
 function proxyPollMatchers(matchers: object, request: PollRequest, negated = false): object {
 	return new Proxy(matchers, {
-		get(target, key, receiver) {
+		get(target, key, receiver): unknown {
 			const matcher = Reflect.get(target, key, receiver) as unknown;
 			if (key === "not") {
 				// Playwright's negated matchers have no `not` of their own.
@@ -642,7 +642,7 @@ function wrapExpect<TMatchers>(nativeExpect: Expect<TMatchers>, locate: boolean)
 	// Looked up on first use, so that importing the package does not resolve or compile anything.
 	const forward = (): Forwarders | undefined => (locate ? getForwarders() : undefined);
 	return new Proxy(nativeExpect, {
-		apply(target, thisArg, args: unknown[]) {
+		apply(target, thisArg, args: unknown[]): unknown {
 			const nativeMatchers = Reflect.apply(target, thisArg, args) as object;
 			const callback: unknown = args[0];
 
@@ -653,7 +653,7 @@ function wrapExpect<TMatchers>(nativeExpect: Expect<TMatchers>, locate: boolean)
 			}
 
 			return new Proxy(nativeMatchers, {
-				get(matchers, key, receiver) {
+				get(matchers, key, receiver): unknown {
 					if (key !== "toPassAndReturn") {
 						return Reflect.get(matchers, key, receiver);
 					}
@@ -666,7 +666,7 @@ function wrapExpect<TMatchers>(nativeExpect: Expect<TMatchers>, locate: boolean)
 				},
 			});
 		},
-		get(target, key, receiver) {
+		get(target, key, receiver): unknown {
 			if (key === "pollAndReturn") {
 				return <T>(
 					callback: () => T | Promise<T>,

@@ -1,6 +1,6 @@
 import { withMatcherState } from "@cerios/playwright-expectly-core";
-import type { Expect, ExpectMatcherState } from "@playwright/test";
 import { expect as baseExpect } from "@playwright/test";
+import type { Expect, ExpectMatcherState } from "@playwright/test";
 
 import { assertReceivedType } from "./matchers/common-utils";
 import { isEqual } from "./matchers/equality";

@@ -1,8 +1,8 @@
 import { withMatcherState } from "@cerios/playwright-expectly-core";
 
 import { normalize, normalizeAs } from "../date-time/inputs";
-import type { ISOKind } from "../date-time/iso";
 import { ISO_FORMATS, parseISOValue, UTC_OFFSET } from "../date-time/iso";
+import type { ISOKind } from "../date-time/iso";
 import type { DateTimeInput, ISODateTimeValidationOptions } from "../date-time/types";
 import { validateTimeZone } from "../date-time/zones";
 
