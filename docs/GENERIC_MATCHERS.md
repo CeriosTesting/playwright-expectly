@@ -250,7 +250,7 @@ expectly("string").not.toBeObject();
 
 ## toSatisfy()
 
-Asserts that the received value satisfies a predicate. The predicate receives the value; a truthy result passes. A named predicate function appears in the failure message. Anything other than a function throws a `TypeError`.
+Asserts that the received value satisfies a predicate. The predicate receives the value; a truthy result passes. A named predicate function appears in the failure message. Anything other than a function throws a `TypeError`, and so does a predicate that returns a promise (such as an `async` function): await the value first.
 
 ```typescript
 // Inline predicate

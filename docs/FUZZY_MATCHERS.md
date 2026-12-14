@@ -40,7 +40,7 @@ Before scoring, both strings are preprocessed with Unicode-aware rules:
 3. **Letters in any script are kept**: `"Crème brûlée"`, `"Zürich"` and `"東京"` are compared as written, not stripped to ASCII.
 4. **Case**: both strings are lowercased, unless `caseSensitive: true`.
 
-Strings that are equal after preprocessing score 100, including two empty strings or two strings of only punctuation. A threshold of 100 therefore does not mean byte-equal: `"HELLO, World!"` and `"hello world"` score 100.
+Strings that are equal after preprocessing score 100, including two empty strings or two strings of only punctuation. A threshold of 100 therefore does not mean byte-equal: `"HELLO, World!"` and `"hello world"` score 100. Strings that still differ after preprocessing score at most 99, however long they are.
 
 ```typescript
 // Punctuation, whitespace and case are ignored by default

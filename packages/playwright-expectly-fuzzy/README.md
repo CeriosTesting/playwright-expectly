@@ -122,7 +122,7 @@ Asserts that a string or locator's text content fuzzy-matches the expected strin
 - Scores range from **0–100** and are rounded to integers; assertion passes when `score >= threshold`
 - **Word-order-insensitive**: token sort normalises word order before comparison
 - **Preprocessing**: both strings are NFC-normalized, runs of punctuation, symbols and whitespace become single word separators, letters in any script are kept, and case is ignored unless `caseSensitive: true`
-- Strings that are equal after preprocessing score **100**, including two empty strings, so `"HELLO, World!"` matches `"hello world"` at threshold 100
+- Strings that are equal after preprocessing score **100**, including two empty strings, so `"HELLO, World!"` matches `"hello world"` at threshold 100. Strings that still differ score at most 99
 - Non-string receivers throw a `TypeError`
 - Locator variant **polls** until the condition is met (or times out); a missing element fails both the assertion and `.not` with `element(s) not found`
 

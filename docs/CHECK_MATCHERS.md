@@ -89,11 +89,11 @@ With `--json` the command prints:
 
 ## Exit codes and CI
 
-| Code | Meaning                                                                  |
-| ---- | ------------------------------------------------------------------------ |
-| `0`  | No duplicates or built-in overrides                                      |
-| `1`  | Duplicates or built-in overrides found                                   |
-| `2`  | Usage error, a module that can't be found or loaded, or no sources found |
+| Code | Meaning                                                                                                     |
+| ---- | ----------------------------------------------------------------------------------------------------------- |
+| `0`  | No duplicates or built-in overrides                                                                         |
+| `1`  | Duplicates or built-in overrides found                                                                      |
+| `2`  | Usage error, a module that can't be found or loaded, a module that exports no matchers, or no sources found |
 
 Because of the exit codes, the command works as a CI step:
 

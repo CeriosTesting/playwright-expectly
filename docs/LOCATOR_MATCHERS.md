@@ -607,11 +607,10 @@ import {
 test("validate with granular imports", async ({ page }) => {
 	await page.goto("/form");
 
-	// Text validation
-	const email = page.locator("#email");
-	await email.fill("user@example.com");
-	await expectlyLocatorText(email).toBeValidEmail();
-	await expectlyLocatorText(email).toBeLowerCase();
+	// Text validation reads the rendered text; for form fields, read inputValue() (see the form example below)
+	const heading = page.locator("h1");
+	await expectlyLocatorText(heading).toStartWith("Create");
+	await expectlyLocatorText(page.locator(".contact-email")).toBeValidEmail();
 
 	// Attribute validation
 	const submitBtn = page.locator('button[type="submit"]');
@@ -709,15 +708,16 @@ test("validate registration form elements", async ({ page }) => {
 	await expectly(page.locator("#email")).toHavePlaceholder("Enter your email");
 	await expectly(page.locator("#password")).toHavePlaceholder("Choose a password");
 
-	// Actual values
+	// Validate form input values: locator text matchers read the rendered text (innerText), which is
+	// always "" for <input> and <textarea>, so read the value and use the string matchers
 	await page.locator("#email").fill("user@example.com");
-	await expectly(page.locator("#email")).toBeValidEmail();
+	expectly(await page.locator("#email").inputValue()).toBeValidEmail();
 
 	await page.locator("#username").fill("user123");
-	await expectly(page.locator("#username")).toBeAlphanumeric();
+	expectly(await page.locator("#username").inputValue()).toBeAlphanumeric();
 
 	await page.locator("#zip").fill("12345");
-	await expectly(page.locator("#zip")).toBeNumericString();
+	expectly(await page.locator("#zip").inputValue()).toBeNumericString();
 });
 ```
 
