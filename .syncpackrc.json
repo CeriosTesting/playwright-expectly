@@ -1,0 +1,30 @@
+{
+	"$schema": "./node_modules/syncpack/schema.json",
+	"source": ["package.json", "packages/*/package.json", "tests/integration/package.json"],
+	"semverGroups": [
+		{
+			"label": "Published packages depend on each other with a caret range",
+			"dependencies": ["@cerios/**"],
+			"dependencyTypes": ["prod"],
+			"range": "^"
+		}
+	],
+	"versionGroups": [
+		{
+			"label": "Peer ranges stay wide and are the same in every package",
+			"dependencyTypes": ["peer"]
+		},
+		{
+			"label": "The integration tests use whichever workspace version is checked out",
+			"packages": ["@cerios/playwright-expectly-integration-tests"],
+			"dependencies": ["@cerios/**"],
+			"isIgnored": true
+		},
+		{
+			"label": "Private packages that are never published need no version",
+			"packages": ["playwright-expectly-workspace"],
+			"dependencyTypes": ["local"],
+			"isIgnored": true
+		}
+	]
+}

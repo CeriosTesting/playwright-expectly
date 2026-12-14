@@ -12,7 +12,7 @@
 		"check-exports": "npm run --workspaces --if-present check-exports",
 		"deps:check": "syncpack lint",
 		"deps:fix": "syncpack fix",
-		"deps:update": "npx npm-check-updates --workspaces -u --dep prod,dev,optional,peer,packageManager --install never && npm install --workspaces",
+		"deps:update": "npx npm-check-updates --workspaces -u --dep prod,dev,optional,packageManager --install never && npm install --workspaces",
 		"format": "oxfmt",
 		"format:check": "oxfmt --check",
 		"lint": "oxlint --type-aware --type-check",
