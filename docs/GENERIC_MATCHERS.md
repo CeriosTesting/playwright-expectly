@@ -396,6 +396,8 @@ The expected structure is a plain object, and the received value can be any obje
 - **Symbol keys** in the expected object are matched like string keys
 - **`Object.prototype` members** such as `toString` or `constructor` do not count as present keys
 - **Circular plain objects or arrays** in either value throw a `TypeError` (also under `.not`). Shared references to the same object without a cycle are fine
+- **Getters** of the received value are read only when the expected structure names their key
+- **A hole in an expected array** (`[1, , 3]`) is an expected `undefined`, as for `toEqual()`
 
 ```typescript
 // Class instance with a getter
@@ -423,6 +425,71 @@ expectly({ [VERSION]: 2, name: "config" }).toEqualPartially({ [VERSION]: 2 });
 // Object.prototype members are not present keys
 expectly({ id: 1 }).not.toEqualPartially({ toString: expect.any(Function) });
 ```
+
+### Reading a Failure
+
+A failure names the first path that differs and, for arrays, the received item that came closest:
+
+```typescript
+expectly(users).toEqualPartially([{ id: 2, name: "Bobby" }]);
+```
+
+```
+First failing path: $[0].name
+  (array indexes in this path are positions in the expected value, not in the received array)
+
+Failing array: $ (ArrayMatchMode: subset)
+
+Closest actual[1] (50% match):
+    Object {
+      "id": 2,
+  -   "name": "Bobby",
+  +   "name": "Bob",
+    }
+
+Call log:
+  - root array expected[0] did not fully match; closest candidate was actual[1].
+```
+
+- **Paths** start at `$`. In `subset` and `exactLength` mode an index in a path is a position in the expected array, and `actual[n]` is a position in the received array. Keys that are not plain identifiers are quoted: `$["user.name"]`
+- **Several unmatched array items**: the first gets the full report, and the next three get their own closest candidate under `Also unmatched:`. The call log lists up to 20 of them
+- **Missing keys**: the diff shows a key that the received value lacks as `undefined`. A line `Keys missing in received: $.phone` tells it apart from a key that is present with the value `undefined`
+- **Length and duplicates**: when every expected item was found but the match still fails, the message starts with `Why the match fails:` and shows the received array. This covers a different length in `exactLength` or `exactOrder` mode, and an item that is expected more often than it was received (each received item matches one expected item at most)
+- **`exactOrder`**: when the expected item is found at another index, the message says so: `expected[0] matches actual[1]: the item is there, but at a different position`
+- **`requireExplicitUndefinedKeyPresence`**: the message names the missing key, for example `$.users[0].deletedAt`
+- **`.not`**: the message shows the part of the received value that matches and which received array items were matched, for example `$.users expected[0] matched actual[0] (id: 1)`
+
+Three common slips get a hint at the end of the message:
+
+```typescript
+expectly(api.getUser(1)).toEqualPartially({ id: 1 }); // Hint: the received value is a Promise. Did you forget to await it?
+expectly(await response.text()).toEqualPartially({ id: 1 }); // Hint: … a string that holds JSON … Parse it first
+expectly(response).toEqualPartially({ id: 1 }); // Hint: … looks like a response object. Assert on its parsed body
+```
+
+### Editor Suggestions (TypeScript)
+
+The expected value is typed as a partial of the received value, so an editor suggests its keys, also in nested objects and array items:
+
+```typescript
+const user: User = await api.getUser(1);
+expectly(user).toEqualPartially({
+	// the editor suggests id, name, address, …
+});
+```
+
+The type is a suggestion only. Any other value compiles too: asymmetric matchers, keys that the type does not declare, values of another type, `null` and `undefined`. To have the compiler check an expected value, declare it with the exported `PartialExpectation` type:
+
+```typescript
+import type { PartialExpectation } from "@cerios/playwright-expectly";
+
+const expectedUser: PartialExpectation<User> = { address: { city: "Utrecht" } }; // keys and value types are checked
+expectly(user).toEqualPartially(expectedUser);
+```
+
+### Large Arrays
+
+In `subset` and `exactLength` mode an expected array item is looked up by its primitive values (`{ id: 7 }` is found by `id`, `"text"` by itself), so lists of thousands of rows are matched in milliseconds. An expected item without any primitive value, such as `{ id: expect.any(Number) }`, is compared with every received item. Give such items a literal field when the arrays are large, or use `arrayMode: "exactOrder"` when the order is known.
 
 ### Using with Asymmetric Matchers
 

@@ -44,6 +44,7 @@ export type {
 // Individual matcher exports for granular usage
 export { expectlyAny, expectlyAnyMatchers } from "./expectly-any";
 export type { NearOptions } from "./expectly-any";
+export type { PartialExpectation } from "./types/matcher-types";
 export { expectlyCollection, expectlyCollectionMatchers } from "./expectly-collection";
 export { expectlyDate, expectlyDateMatchers } from "./expectly-date";
 export { expectlyFunction, expectlyFunctionMatchers } from "./expectly-function";

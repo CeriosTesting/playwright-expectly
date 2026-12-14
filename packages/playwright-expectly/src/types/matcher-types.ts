@@ -41,6 +41,33 @@ export type PartialMatchOptions = {
 	arrayMode?: "subset" | "exactLength" | "exactOrder";
 };
 
+type PartialExpectationLeaf =
+	| string
+	| number
+	| bigint
+	| boolean
+	| symbol
+	| null
+	| undefined
+	| Date
+	| RegExp
+	| ((...args: never[]) => unknown);
+
+/**
+ * The partial shape of a received value of type `T`: every key optional, at every depth, and arrays as
+ * arrays of partial items.
+ *
+ * `toEqualPartially` offers it as the type of its expected value, so that an editor suggests the keys of
+ * the received value. It is a suggestion only: any other expected value is accepted too.
+ */
+export type PartialExpectation<T> = T extends PartialExpectationLeaf
+	? T
+	: T extends ReadonlyArray<infer Item>
+		? ReadonlyArray<PartialExpectation<Item>>
+		: T extends object
+			? { [K in keyof T]?: PartialExpectation<T[K]> }
+			: T;
+
 export type DayOfWeek = "Sunday" | "Monday" | "Tuesday" | "Wednesday" | "Thursday" | "Friday" | "Saturday";
 export type MonthName =
 	| "January"
@@ -183,8 +210,13 @@ declare global {
 			 *
 			 * @example
 			 * expect([{ id: 1 }, { id: 2 }]).toEqualPartially([{ id: 2 }]);
+			 *
+			 * The expected value is typed as a partial of the received value, so an editor suggests its keys.
+			 * Every other value is accepted as well: asymmetric matchers, other shapes, `null` and `undefined`.
 			 */
-			toEqualPartially(expected: unknown, options?: PartialMatchOptions): R;
+			// `{}` accepts every value except null and undefined, which follow it; unlike `unknown` it does not
+			// absorb the union, so the partial type stays visible to the editor.
+			toEqualPartially(expected: PartialExpectation<T> | {} | null | undefined, options?: PartialMatchOptions): R;
 
 			/**
 			 * Asserts that a string starts with the expected substring.

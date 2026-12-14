@@ -13,6 +13,20 @@ const MAX_RECEIVED_ARRAY_ITEMS = 25;
 const MAX_RECEIVED_OBJECT_KEYS = 25;
 const MAX_RECEIVED_PREVIEW_DEPTH = 3;
 const MAX_RECEIVED_STRING_LENGTH = 500;
+/** exactOrder: for how many unmatched items per array another position is looked up. */
+const MAX_ORDER_LOOKUPS = 5;
+/** How many unmatched array items, besides the first, get their own closest-candidate diff. */
+const MAX_EXTRA_UNMATCHED_DIFFS = 3;
+/** How many paths a list in a failure message names before it is cut off. */
+const MAX_LISTED_PATHS = 10;
+/** Keys of one expected array item that are looked up in the received array to narrow its candidates. */
+const MAX_INDEXED_KEYS = 4;
+const MAX_CALL_LOG_ENTRIES = 20;
+/** Constraint failures (length, duplicates) show the received arrays that cause them. */
+const MAX_CONSTRAINT_ARRAYS = 2;
+const MAX_CONSTRAINT_ARRAY_LINES = 40;
+/** Longer strings are not parsed just to offer the "this is a JSON string" hint. */
+const MAX_JSON_HINT_LENGTH = 100_000;
 
 /**
  * Expectly Custom matchers for any type validations.
@@ -321,6 +335,9 @@ export const expectlyAnyMatchers = withMatcherState({
 			arrayMode: validatedOptions.arrayMode ?? "subset",
 			arrayMismatchDetails: [],
 			arrayReports: [],
+			candidateOnly: false,
+			missingExplicitUndefinedPaths: [],
+			missingKeyPaths: [],
 		};
 
 		if (optionsValidationError) {
@@ -338,8 +355,8 @@ export const expectlyAnyMatchers = withMatcherState({
 			};
 		}
 
-		assertAcyclicPartialInput(actual);
-		assertAcyclicPartialInput(expected);
+		assertAcyclicPartialInput(actual, false);
+		assertAcyclicPartialInput(expected, true);
 
 		// Extract only the expected fields from actual for comparison
 		const actualSubset = extractMatchingStructure(actual, expected, extractionState, "$");
@@ -352,23 +369,17 @@ export const expectlyAnyMatchers = withMatcherState({
 			});
 
 			if (finalComparison.pass && this.isNot) {
-				return (
-					hint +
-					"\n\n" +
-					"Expected value to not partially match:\n" +
-					this.utils.printExpected(expected) +
-					"\n\n" +
-					"Received:\n" +
-					this.utils.printReceived(actual)
-				);
+				return buildNegatedMatchMessage(this, hint, expected, actualSubset, extractionState);
 			}
 
 			if (!finalComparison.pass && !this.isNot) {
-				if (extractionState.arrayReports.length > 0) {
-					return buildArrayFailureMessage(this, hint, expected, actualSubset, extractionState);
-				}
-
-				return `${hint} // partial match (${extractionState.arrayMode})\n\n${finalComparison.comparisonError}`;
+				return buildPartialFailureMessage(
+					this,
+					hint,
+					{ expected, actual, actualSubset },
+					extractionState,
+					finalComparison.comparisonError,
+				);
 			}
 
 			return hint;
@@ -595,8 +606,15 @@ function hasPartialKey(actual: Record<PropertyKey, unknown>, key: PropertyKey): 
 	return false;
 }
 
+const IDENTIFIER_KEY = /^[A-Za-z_$][\w$]*$/;
+/** The last key of a path, with the array indexes that follow it. */
+const LAST_PATH_KEY = /(?:\.([A-Za-z_$][\w$]*)|\[("(?:[^"\\]|\\.)*"|Symbol\([^)]*\))\])((?:\[\d+\])*)$/;
+
+/** Keys that are not identifiers are quoted, so `$["a.b"]` cannot be read as key `b` inside `a`. */
 function keyPath(path: string, key: PropertyKey): string {
-	return `${path}.${String(key)}`;
+	if (typeof key === "symbol") return `${path}[${String(key)}]`;
+	const name = String(key);
+	return IDENTIFIER_KEY.test(name) ? `${path}.${name}` : `${path}[${JSON.stringify(name)}]`;
 }
 
 function isStructuredValue(value: unknown): boolean {
@@ -610,6 +628,15 @@ type ExtractionState = {
 	arrayMode: ArrayMatchMode;
 	arrayMismatchDetails: string[];
 	arrayReports: ArrayMatchReport[];
+	/**
+	 * True while a pair of array items is only tested as a candidate. Such a state is discarded unless the
+	 * pair matches, so it skips the diagnostics that only a failure message needs.
+	 */
+	candidateOnly: boolean;
+	/** Paths of keys expected as an explicit `undefined` that the received value does not have. */
+	missingExplicitUndefinedPaths: string[];
+	/** Paths of other expected keys that the received value does not have. */
+	missingKeyPaths: string[];
 };
 
 type ArrayMatchMode = "subset" | "exactLength" | "exactOrder";
@@ -633,8 +660,16 @@ type ArrayMatchReport = {
 		diagnosticExtractedActual?: unknown;
 		diagnosticMatchPercentage?: number;
 		nestedMismatchPath?: string;
+		/** Received items that match this expected item but are matched by another expected item. */
+		takenBy?: Array<{ actualIndex: number; expectedIndex: number }>;
+		/** exactOrder: another position at which the received array does hold a matching item. */
+		foundAtActualIndex?: number;
 	}>;
+	/** exactLength and exactOrder: the arrays differ in length. */
+	lengthMismatch?: boolean;
 };
+
+type UnmatchedExpectedItem = ArrayMatchReport["unmatchedExpectedItems"][number];
 
 function validatePartialMatchOptions(options: PartialMatchOptions | undefined): PartialMatchOptions {
 	if (options === undefined) {
@@ -675,12 +710,30 @@ function validatePartialMatchOptions(options: PartialMatchOptions | undefined): 
 	return options;
 }
 
+const UNDEFINED_MARKER = "\u0000undefined\u0000";
+
+/** JSON, except that keys and items with the value `undefined` stay visible: they can be what is expected. */
 function formatExpectedValue(value: unknown): string {
 	try {
-		return JSON.stringify(value);
+		const json = JSON.stringify(value, (_key, item: unknown) => (item === undefined ? UNDEFINED_MARKER : item));
+		return json.split(JSON.stringify(UNDEFINED_MARKER)).join("undefined");
 	} catch {
 		return String(value);
 	}
+}
+
+/** Names up to `MAX_LISTED_PATHS` paths and counts the rest. */
+function listPaths(paths: readonly string[]): string {
+	const shown = paths.slice(0, MAX_LISTED_PATHS).join(", ");
+	return paths.length > MAX_LISTED_PATHS ? `${shown} and ${paths.length - MAX_LISTED_PATHS} more` : shown;
+}
+
+function explicitUndefinedReason(state: ExtractionState): string | undefined {
+	if (state.missingExplicitUndefinedPaths.length === 0) return undefined;
+	return (
+		`Expected key explicitly set to undefined is missing in actual value: ${listPaths(state.missingExplicitUndefinedPaths)}. ` +
+		"In toEqualPartially, explicit undefined requires key presence."
+	);
 }
 
 function pushArrayMismatchDetail(state: ExtractionState, detail: string): void {
@@ -746,13 +799,14 @@ function applyExtractionStateConstraints(
 	if (pass && !state.allExplicitUndefinedKeysExist) {
 		pass = false;
 		comparisonError =
+			explicitUndefinedReason(state) ??
 			"Expected key explicitly set to undefined is missing in actual value. In toEqualPartially, explicit undefined requires key presence.";
 	}
 
 	return { pass, comparisonError };
 }
 
-function createIsolatedExtractionState(state: ExtractionState): ExtractionState {
+function createIsolatedExtractionState(state: ExtractionState, candidateOnly = state.candidateOnly): ExtractionState {
 	return {
 		allArrayItemsMatchedOneToOne: true,
 		allExplicitUndefinedKeysExist: true,
@@ -760,6 +814,9 @@ function createIsolatedExtractionState(state: ExtractionState): ExtractionState 
 		arrayMode: state.arrayMode,
 		arrayMismatchDetails: [],
 		arrayReports: [],
+		candidateOnly,
+		missingExplicitUndefinedPaths: [],
+		missingKeyPaths: [],
 	};
 }
 
@@ -795,6 +852,14 @@ function mergeExtractionState(targetState: ExtractionState, sourceState: Extract
 	}
 
 	targetState.arrayReports.push(...sourceState.arrayReports);
+	pushUnique(targetState.missingExplicitUndefinedPaths, sourceState.missingExplicitUndefinedPaths);
+	pushUnique(targetState.missingKeyPaths, sourceState.missingKeyPaths);
+}
+
+function pushUnique(target: string[], values: readonly string[]): void {
+	for (const value of values) {
+		if (!target.includes(value)) target.push(value);
+	}
 }
 
 function createArrayMatchReport(
@@ -1063,7 +1128,7 @@ function getExpectedIndexForChildPath(parentPath: string, childPath: string): nu
 	}
 
 	const suffix = childPath.slice(parentPath.length);
-	const match = suffix.match(/^\[(\d+)\](?:\.|$)/);
+	const match = suffix.match(/^\[(\d+)\](?:\.|\[|$)/);
 	return match ? Number(match[1]) : undefined;
 }
 
@@ -1153,8 +1218,9 @@ function getArrayLabel(path: string): string {
 		return "root array";
 	}
 
-	const lastDotIndex = path.lastIndexOf(".");
-	return lastDotIndex === -1 ? path : path.slice(lastDotIndex + 1);
+	const match = LAST_PATH_KEY.exec(path);
+	if (!match) return path;
+	return `${match[1] ?? match[2]}${match[3]}`;
 }
 
 function formatIdentityValue(value: unknown): string | undefined {
@@ -1205,15 +1271,28 @@ function formatCallLogEntry(
 	const arrayLabel = getArrayLabel(report.path);
 	const baseMessage = `${arrayLabel} expected[${item.expectedIndex}] did not fully match`;
 
+	if (item.takenBy && item.takenBy.length > 0) {
+		const taken = item.takenBy[0];
+		return (
+			`${arrayLabel} expected[${item.expectedIndex}] has no unmatched received item left; ` +
+			`it matches actual[${taken.actualIndex}], which expected[${taken.expectedIndex}] already uses.`
+		);
+	}
+
+	const elsewhere =
+		item.foundAtActualIndex === undefined
+			? ""
+			: ` It matches actual[${item.foundAtActualIndex}], at a different position.`;
+
 	if (item.nestedMismatchPath) {
-		return `${baseMessage}; failure continues at ${item.nestedMismatchPath}.`;
+		return `${baseMessage}; failure continues at ${item.nestedMismatchPath}.${elsewhere}`;
 	}
 
 	if (item.diagnosticActualIndex !== undefined) {
-		return `${baseMessage}; closest candidate was actual[${item.diagnosticActualIndex}].`;
+		return `${baseMessage}; closest candidate was actual[${item.diagnosticActualIndex}].${elsewhere}`;
 	}
 
-	return `${baseMessage}; no close match was found.`;
+	return `${baseMessage}; no close match was found.${elsewhere}`;
 }
 
 function formatFailureRoute(route: Array<ArrayMatchReport>): string | undefined {
@@ -1312,14 +1391,18 @@ function formatReceivedArrayPreview(matcherState: ExpectMatcherState, value: unk
 function formatPrimaryArrayFailure(
 	matcherState: ExpectMatcherState,
 	report: ArrayMatchReport,
-	item: ArrayMatchReport["unmatchedExpectedItems"][number],
+	item: UnmatchedExpectedItem,
 	mismatchPath: string,
 	state: ExtractionState,
 ): string {
-	const failingItemPath = mismatchPath;
 	const route = buildFailureRoute(state, report.path);
+	// Out of order matching pairs expected[0] with any received item, so the index is not a received position.
+	const indexNote =
+		report.mode !== "exactOrder" && /\[\d+\]/.test(mismatchPath)
+			? "\n  (array indexes in this path are positions in the expected value, not in the received array)"
+			: "";
 	const sections = [
-		`First failing path: ${failingItemPath}`,
+		`First failing path: ${mismatchPath}${indexNote}`,
 		`Failing array: ${report.path} (ArrayMatchMode: ${report.mode})`,
 	];
 
@@ -1327,6 +1410,19 @@ function formatPrimaryArrayFailure(
 	if (routeText) {
 		sections.push(`Match route:\n${indentBlock(routeText)}`);
 	}
+
+	sections.push(...formatUnmatchedItem(matcherState, report, item, true));
+	return sections.join("\n\n");
+}
+
+/** What is known about one expected array item without a match: its closest candidate and where it went. */
+function formatUnmatchedItem(
+	matcherState: ExpectMatcherState,
+	report: ArrayMatchReport,
+	item: UnmatchedExpectedItem,
+	showReceivedArray: boolean,
+): string[] {
+	const sections: string[] = [];
 
 	if (item.diagnosticActualIndex !== undefined && item.diagnosticExtractedActual !== undefined) {
 		const matchPercentage =
@@ -1342,21 +1438,123 @@ function formatPrimaryArrayFailure(
 	} else {
 		sections.push("No close match found.");
 		sections.push(formatArraySectionItem("Expected partial", matcherState.utils.printExpected(item.expectedItem)));
-		sections.push(
-			formatArraySectionItem(
-				"Received array",
-				formatReceivedArrayPreview(matcherState, report.actual, MAX_RECEIVED_ARRAY_LINES),
-			),
-		);
+		if (showReceivedArray) {
+			sections.push(
+				formatArraySectionItem(
+					"Received array",
+					formatReceivedArrayPreview(matcherState, report.actual, MAX_RECEIVED_ARRAY_LINES),
+				),
+			);
+		}
 	}
 
-	return sections.join("\n\n");
+	const positionNote = formatPositionNote(item);
+	if (positionNote) sections.push(positionNote);
+	return sections;
+}
+
+/** The item does exist in the received array: another expected item uses it, or it sits at another index. */
+function formatPositionNote(item: UnmatchedExpectedItem): string | undefined {
+	const taken = item.takenBy?.[0];
+	if (taken) {
+		return (
+			`expected[${item.expectedIndex}] does match actual[${taken.actualIndex}], but expected[${taken.expectedIndex}] already uses ` +
+			"that item: each received item can match only one expected item."
+		);
+	}
+	if (item.foundAtActualIndex !== undefined) {
+		return (
+			`expected[${item.expectedIndex}] matches actual[${item.foundAtActualIndex}]: the item is there, but at a different ` +
+			"position (exactOrder compares position by position)."
+		);
+	}
+	return undefined;
+}
+
+/** Diffs for the next few unmatched items of the failing array, so that one run shows more than one fix. */
+function formatOtherUnmatchedItems(
+	matcherState: ExpectMatcherState,
+	report: ArrayMatchReport,
+	primaryItem: UnmatchedExpectedItem,
+): string[] {
+	const others = report.unmatchedExpectedItems.filter((item) => item !== primaryItem);
+	const sections = others.slice(0, MAX_EXTRA_UNMATCHED_DIFFS).map((item) => {
+		const body = formatUnmatchedItem(matcherState, report, item, false).join("\n\n");
+		return `Also unmatched: ${report.path}[${item.expectedIndex}]\n${indentBlock(body)}`;
+	});
+	const omitted = others.length - sections.length;
+	if (omitted > 0) {
+		sections.push(`… ${omitted} more expected items of ${report.path} have no match; see the call log.`);
+	}
+	return sections;
+}
+
+function formatCallLog(entries: readonly string[]): string {
+	const lines = entries.slice(0, MAX_CALL_LOG_ENTRIES).map((entry) => `- ${entry}`);
+	if (entries.length > lines.length) lines.push(`… ${entries.length - lines.length} more entries not shown`);
+	return `Call log:\n${indentBlock(lines.join("\n"))}`;
 }
 
 function isOutsideArrays(state: ExtractionState, mismatchPath: string | undefined): boolean {
 	return (
 		mismatchPath !== undefined && !state.arrayReports.some((report) => pathOwnsMismatch(report.path, mismatchPath))
 	);
+}
+
+function isConstraintReason(detail: string): boolean {
+	return detail.startsWith("Array length mismatch at ") || detail.startsWith("No unmatched received item is left ");
+}
+
+/** The arrays that explain a constraint failure: the cause itself, else the deepest array with an unmatched item. */
+function constraintFailureReports(state: ExtractionState): ArrayMatchReport[] {
+	const causes = state.arrayReports.filter(
+		(report) => report.lengthMismatch === true || report.unmatchedExpectedItems.some((item) => item.takenBy),
+	);
+	if (causes.length > 0) return causes.slice(0, MAX_CONSTRAINT_ARRAYS);
+	return state.arrayReports
+		.filter((report) => report.unmatchedExpectedItems.length > 0)
+		.sort((left, right) => right.path.length - left.path.length)
+		.slice(0, 1);
+}
+
+/**
+ * Every expected value was found, yet the match fails: on a length, on an item that is expected more often
+ * than it was received, or on a key that must exist. The projection equals the expected value then, so the
+ * message leads with the reason and shows the received array instead.
+ */
+function formatConstraintFailure(
+	matcherState: ExpectMatcherState,
+	expected: unknown,
+	state: ExtractionState,
+): string[] {
+	const reasons = state.arrayMismatchDetails.filter(isConstraintReason);
+	const undefinedReason = explicitUndefinedReason(state);
+	if (undefinedReason) reasons.push(undefinedReason);
+	if (reasons.length === 0) {
+		reasons.push("One or more expected array items did not have a unique matching received item.");
+	}
+
+	const shownReasons = reasons.slice(0, MAX_LISTED_PATHS).map((reason) => `- ${reason}`);
+	if (reasons.length > shownReasons.length) shownReasons.push(`… ${reasons.length - shownReasons.length} more`);
+
+	const sections = [
+		`Why the match fails:\n${indentBlock(shownReasons.join("\n"))}`,
+		formatArraySectionItem("Expected", matcherState.utils.printExpected(expected)),
+	];
+	for (const report of constraintFailureReports(state)) {
+		sections.push(
+			formatArraySectionItem(
+				`Received array at ${report.path} (${report.actual.length} ${report.actual.length === 1 ? "item" : "items"})`,
+				formatReceivedArrayPreview(matcherState, report.actual, MAX_CONSTRAINT_ARRAY_LINES),
+			),
+		);
+	}
+	// The duplicate reason is given in full above; the log keeps the line that names the item.
+	const logEntries = state.arrayMismatchDetails.filter(
+		(detail) => !detail.startsWith("No unmatched received item is left "),
+	);
+	if (logEntries.length > 0) sections.push(formatCallLog(logEntries));
+	return sections;
 }
 
 function buildArrayFailureMessage(
@@ -1367,43 +1565,137 @@ function buildArrayFailureMessage(
 	state: ExtractionState,
 ): string {
 	const sections = [`${hint} // partial match (${state.arrayMode})`];
+	const mismatchPath = findFirstMismatchPath(actualSubset, expected, "$");
 	const primaryFailure = findPrimaryFailure(state, actualSubset, expected);
 
 	if (primaryFailure) {
-		sections.push(
-			formatPrimaryArrayFailure(
-				matcherState,
-				primaryFailure.report,
-				primaryFailure.item,
-				primaryFailure.mismatchPath,
-				state,
-			),
-		);
+		const { report, item } = primaryFailure;
+		sections.push(formatPrimaryArrayFailure(matcherState, report, item, primaryFailure.mismatchPath, state));
+		sections.push(...formatOtherUnmatchedItems(matcherState, report, item));
 
-		const primaryCallLogEntries = primaryFailure.report.unmatchedExpectedItems.map((item) =>
-			formatCallLogEntry(primaryFailure.report, item),
+		const primaryCallLogEntries = report.unmatchedExpectedItems.map((unmatched) =>
+			formatCallLogEntry(report, unmatched),
 		);
-		const relevantDetails = getRelevantMismatchDetails(state, primaryFailure.report.path).filter(
-			(detail) => !detail.startsWith("Unmatched expected index "),
+		const relevantDetails = getRelevantMismatchDetails(state, report.path).filter(
+			(detail) =>
+				!detail.startsWith("Unmatched expected index ") && !detail.startsWith("No unmatched received item is left "),
 		);
 		const callLogEntries = [...primaryCallLogEntries, ...relevantDetails];
-		if (callLogEntries.length > 0) {
-			sections.push(`Call log:\n${indentBlock(callLogEntries.map((detail) => `- ${detail}`).join("\n"))}`);
-		}
-	} else if (isOutsideArrays(state, findFirstMismatchPath(actualSubset, expected, "$"))) {
+		if (callLogEntries.length > 0) sections.push(formatCallLog(callLogEntries));
+	} else if (mismatchPath === undefined) {
+		sections.push(...formatConstraintFailure(matcherState, expected, state));
+	} else if (isOutsideArrays(state, mismatchPath)) {
 		// A plain field differs (arrays may fail too): the regular diff shows that field.
 		sections.push(matcherState.utils.printDiffOrStringify(expected, actualSubset, "Expected", "Received", true));
-
-		if (state.arrayMismatchDetails.length > 0) {
-			sections.push(`Call log:\n${indentBlock(state.arrayMismatchDetails.map((detail) => `- ${detail}`).join("\n"))}`);
-		}
+		if (state.arrayMismatchDetails.length > 0) sections.push(formatCallLog(state.arrayMismatchDetails));
 	} else {
 		sections.push(formatArraySectionItem("Expected", matcherState.utils.printExpected(expected)));
 		sections.push(formatArraySectionItem("Received partial", matcherState.utils.printReceived(actualSubset)));
+		if (state.arrayMismatchDetails.length > 0) sections.push(formatCallLog(state.arrayMismatchDetails));
+	}
 
-		if (state.arrayMismatchDetails.length > 0) {
-			sections.push(`Call log:\n${indentBlock(state.arrayMismatchDetails.map((detail) => `- ${detail}`).join("\n"))}`);
+	return sections.join("\n\n");
+}
+
+/** A key that the received value lacks is projected as `undefined`; this line tells the two apart. */
+function formatMissingKeys(state: ExtractionState): string | undefined {
+	if (state.missingKeyPaths.length === 0) return undefined;
+	const insideArray = state.missingKeyPaths
+		.slice(0, MAX_LISTED_PATHS)
+		.some((path) => state.arrayReports.some((report) => path.startsWith(`${report.path}[`)));
+	const note = insideArray ? "\n  (for an array item: missing in its closest received item)" : "";
+	return `Keys missing in received: ${listPaths(state.missingKeyPaths)}${note}`;
+}
+
+/** Whether `name` is a method of the value. Property descriptors are inspected, so no getter runs. */
+function hasMethod(value: unknown, name: string): boolean {
+	if (typeof value !== "object" || value === null) return false;
+	for (let owner: unknown = value; owner !== null && owner !== undefined; owner = Object.getPrototypeOf(owner)) {
+		const descriptor = Object.getOwnPropertyDescriptor(owner, name);
+		if (descriptor) return typeof descriptor.value === "function";
+	}
+	return false;
+}
+
+function holdsJsonStructure(text: string): boolean {
+	const trimmed = text.trim();
+	if (trimmed.length > MAX_JSON_HINT_LENGTH || !/^[[{]/.test(trimmed)) return false;
+	try {
+		JSON.parse(trimmed);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** The usual slips behind a failure that the diff does not explain. */
+function describeReceivedSlip(actual: unknown, expected: unknown): string | undefined {
+	if (isPromiseLike(actual)) {
+		return "Hint: the received value is a Promise. Did you forget to await it?";
+	}
+	if (!Array.isArray(expected) && !isPlainObject(expected)) return undefined;
+	if (typeof actual === "string" && holdsJsonStructure(actual)) {
+		return (
+			"Hint: the received value is a string that holds JSON, while an object or array is expected. " +
+			"Parse it first, for example with JSON.parse(text) or await response.json()."
+		);
+	}
+	if (hasMethod(actual, "json") && hasMethod(actual, "text")) {
+		return (
+			"Hint: the received value looks like a response object. " +
+			"Assert on its parsed body, for example await response.json()."
+		);
+	}
+	return undefined;
+}
+
+function buildPartialFailureMessage(
+	matcherState: ExpectMatcherState,
+	hint: string,
+	values: { expected: unknown; actual: unknown; actualSubset: unknown },
+	state: ExtractionState,
+	comparisonError: string,
+): string {
+	const sections =
+		state.arrayReports.length > 0
+			? [buildArrayFailureMessage(matcherState, hint, values.expected, values.actualSubset, state)]
+			: [`${hint} // partial match (${state.arrayMode})`, comparisonError];
+	const missingKeys = formatMissingKeys(state);
+	if (missingKeys) sections.push(missingKeys);
+	const slip = describeReceivedSlip(values.actual, values.expected);
+	if (slip) sections.push(slip);
+	return sections.join("\n\n");
+}
+
+/** `.not` failed: show the part of the received value that matches, not the whole value. */
+function buildNegatedMatchMessage(
+	matcherState: ExpectMatcherState,
+	hint: string,
+	expected: unknown,
+	actualSubset: unknown,
+	state: ExtractionState,
+): string {
+	const sections = [
+		hint,
+		`Expected value to not partially match:\n${matcherState.utils.printExpected(expected)}`,
+		`Received (the part that matches):\n${matcherState.utils.printReceived(actualSubset)}`,
+	];
+
+	const matchedLines: string[] = [];
+	let matchedCount = 0;
+	for (const report of state.arrayReports) {
+		for (const pair of report.matchedPairs) {
+			matchedCount++;
+			if (matchedLines.length >= MAX_LISTED_PATHS) continue;
+			const identity = getActualIdentitySnippet(pair.actualItem);
+			matchedLines.push(
+				`${report.path} expected[${pair.expectedIndex}] matched actual[${pair.actualIndex}]${identity ? ` (${identity})` : ""}`,
+			);
 		}
+	}
+	if (matchedLines.length > 0) {
+		if (matchedCount > matchedLines.length) matchedLines.push(`… ${matchedCount - matchedLines.length} more`);
+		sections.push(`Matched array items:\n${indentBlock(matchedLines.join("\n"))}`);
 	}
 
 	return sections.join("\n\n");
@@ -1414,7 +1706,7 @@ function checkArrayLengthForMode(
 	expectedArray: unknown[],
 	state: ExtractionState,
 	path: string,
-): void {
+): boolean {
 	if (
 		(state.arrayMode === "exactLength" || state.arrayMode === "exactOrder") &&
 		actualArray.length !== expectedArray.length
@@ -1424,7 +1716,9 @@ function checkArrayLengthForMode(
 			state,
 			`Array length mismatch at ${path}: expected ${expectedArray.length}, received ${actualArray.length}.`,
 		);
+		return true;
 	}
+	return false;
 }
 
 function buildExactOrderArraySubset(
@@ -1451,6 +1745,12 @@ function buildExactOrderArraySubset(
 		const pairState = createIsolatedExtractionState(state);
 		const extractedItem = extractMatchingStructure(actualItem, expectedItem, pairState, indexedPath);
 		if (!isEqual(extractedItem, expectedItem)) {
+			// A candidate that fails is discarded: nothing needs to explain it.
+			if (state.candidateOnly) {
+				state.allArrayItemsMatchedOneToOne = false;
+				result.push(extractedItem);
+				continue;
+			}
 			const diagnosticState = createIsolatedExtractionState(state);
 			const diagnosticItem = extractMatchingStructure(actualItem, expectedItem, diagnosticState, indexedPath);
 			mergeExtractionState(state, diagnosticState);
@@ -1465,6 +1765,16 @@ function buildExactOrderArraySubset(
 				undefined,
 				getDeepestNestedMismatchPath(diagnosticState),
 			);
+			// The usual cause is the right item at the wrong position. Only the first few are looked up:
+			// every lookup scans the received array.
+			if (report.unmatchedExpectedItems.length <= MAX_ORDER_LOOKUPS) {
+				const foundAt = actualArray.findIndex(
+					(candidate, actualIndex) =>
+						actualIndex !== index && matchCandidate(candidate, expectedItem, state, indexedPath) !== undefined,
+				);
+				if (foundAt !== -1)
+					report.unmatchedExpectedItems[report.unmatchedExpectedItems.length - 1].foundAtActualIndex = foundAt;
+			}
 			result.push(diagnosticItem);
 			continue;
 		}
@@ -1514,28 +1824,169 @@ function buildPairCandidates(
 	const extractedByPair: unknown[][] = expectedArray.map(() => []);
 	const pairStateByExpectedAndActual: Array<Array<ExtractionState | undefined>> = expectedArray.map(() => []);
 
+	const receivedIndex = createReceivedIndex(actualArray);
+
 	for (let expectedIndex = 0; expectedIndex < expectedArray.length; expectedIndex++) {
 		const expectedItem = expectedArray[expectedIndex];
-		for (let actualIndex = 0; actualIndex < actualArray.length; actualIndex++) {
-			const actualItem = actualArray[actualIndex];
-			if (!isStructuredValue(actualItem) && !isStructuredValue(expectedItem) && !Object.is(actualItem, expectedItem))
-				continue;
-			const pairState = createIsolatedExtractionState(state);
-			const extractedItem = extractMatchingStructure(actualItem, expectedItem, pairState, `${path}[${expectedIndex}]`);
-			if (
-				!isEqual(extractedItem, expectedItem) ||
-				!pairState.allArrayItemsMatchedOneToOne ||
-				!pairState.allExplicitUndefinedKeysExist
-			) {
-				continue;
-			}
+		// Without a primitive to look up, every received item is a possible match.
+		const possibleIndexes = possibleActualIndexes(receivedIndex, expectedItem);
+		const possibleCount = possibleIndexes?.length ?? actualArray.length;
+		for (let position = 0; position < possibleCount; position++) {
+			const actualIndex = possibleIndexes ? possibleIndexes[position] : position;
+			const candidate = matchCandidate(actualArray[actualIndex], expectedItem, state, `${path}[${expectedIndex}]`);
+			if (!candidate) continue;
 			candidateActualIndexesByExpected[expectedIndex].push(actualIndex);
-			extractedByPair[expectedIndex][actualIndex] = extractedItem;
-			pairStateByExpectedAndActual[expectedIndex][actualIndex] = pairState;
+			extractedByPair[expectedIndex][actualIndex] = candidate.extracted;
+			pairStateByExpectedAndActual[expectedIndex][actualIndex] = candidate.pairState;
 		}
 	}
 
 	return { candidateActualIndexesByExpected, extractedByPair, pairStateByExpectedAndActual };
+}
+
+/** Received array items by a primitive value, with the items that only a full comparison can judge. */
+type ReceivedValueIndex = { byValue: Map<unknown, number[]>; unindexed: number[] };
+
+/**
+ * Lookup tables over one received array, built on first use: by the item itself for primitive items, and
+ * per key by the primitive value an object item holds for it. They turn "compare every expected item with
+ * every received item" into a lookup, which is what keeps a list of thousands of rows fast.
+ */
+type ReceivedIndex = {
+	actualArray: unknown[];
+	primitives?: ReceivedValueIndex;
+	byKey: Map<PropertyKey, ReceivedValueIndex>;
+};
+
+function createReceivedIndex(actualArray: unknown[]): ReceivedIndex {
+	return { actualArray, byKey: new Map() };
+}
+
+function addToValueIndex(index: ReceivedValueIndex, value: unknown, actualIndex: number): void {
+	const bucket = index.byValue.get(value);
+	if (bucket) bucket.push(actualIndex);
+	else index.byValue.set(value, [actualIndex]);
+}
+
+function indexPrimitiveItems(actualArray: unknown[]): ReceivedValueIndex {
+	const index: ReceivedValueIndex = { byValue: new Map(), unindexed: [] };
+	for (let actualIndex = 0; actualIndex < actualArray.length; actualIndex++) {
+		const item = actualArray[actualIndex];
+		if (isStructuredValue(item)) index.unindexed.push(actualIndex);
+		else addToValueIndex(index, item, actualIndex);
+	}
+	return index;
+}
+
+/** Items without the key are left out: they cannot match an expected item that holds a primitive for it. */
+function indexItemsByKey(actualArray: unknown[], key: PropertyKey): ReceivedValueIndex {
+	const index: ReceivedValueIndex = { byValue: new Map(), unindexed: [] };
+	for (let actualIndex = 0; actualIndex < actualArray.length; actualIndex++) {
+		const item = actualArray[actualIndex];
+		if (!isPartialObjectTarget(item)) {
+			index.unindexed.push(actualIndex);
+		} else if (hasPartialKey(item, key)) {
+			const value = item[key];
+			if (isStructuredValue(value)) index.unindexed.push(actualIndex);
+			else addToValueIndex(index, value, actualIndex);
+		}
+	}
+	return index;
+}
+
+function lookUp(index: ReceivedValueIndex, value: unknown): { bucket: number[]; unindexed: number[] } {
+	return { bucket: index.byValue.get(value) ?? [], unindexed: index.unindexed };
+}
+
+/**
+ * The received items that can match the expected item, in ascending order, or `undefined` when all of them
+ * can. It is a superset: `matchCandidate` still decides. (A Map treats 0 and -0 as one key; `cannotMatch`
+ * then tells them apart.)
+ */
+function possibleActualIndexes(receivedIndex: ReceivedIndex, expectedItem: unknown): number[] | undefined {
+	if (!isStructuredValue(expectedItem)) {
+		receivedIndex.primitives ??= indexPrimitiveItems(receivedIndex.actualArray);
+		const { bucket, unindexed } = lookUp(receivedIndex.primitives, expectedItem);
+		return mergeAscending(bucket, unindexed);
+	}
+	if (!isPlainObject(expectedItem)) return undefined;
+
+	// The key with the fewest possible items narrows the most; a few keys are enough to find a good one.
+	let best: { bucket: number[]; unindexed: number[] } | undefined;
+	let lookups = 0;
+	for (const key of expectedKeys(expectedItem)) {
+		const expectedValue = expectedItem[key];
+		if (expectedValue === undefined || isStructuredValue(expectedValue)) continue;
+		let keyIndex = receivedIndex.byKey.get(key);
+		if (!keyIndex) {
+			keyIndex = indexItemsByKey(receivedIndex.actualArray, key);
+			receivedIndex.byKey.set(key, keyIndex);
+		}
+		const found = lookUp(keyIndex, expectedValue);
+		if (!best || found.bucket.length + found.unindexed.length < best.bucket.length + best.unindexed.length) {
+			best = found;
+		}
+		if (++lookups >= MAX_INDEXED_KEYS) break;
+	}
+	return best ? mergeAscending(best.bucket, best.unindexed) : undefined;
+}
+
+/** Merges two ascending lists of distinct indexes, so that candidates keep the order of the received array. */
+function mergeAscending(left: number[], right: number[]): number[] {
+	if (right.length === 0) return left;
+	if (left.length === 0) return right;
+	const merged: number[] = [];
+	let leftPosition = 0;
+	let rightPosition = 0;
+	while (leftPosition < left.length && rightPosition < right.length) {
+		merged.push(left[leftPosition] < right[rightPosition] ? left[leftPosition++] : right[rightPosition++]);
+	}
+	while (leftPosition < left.length) merged.push(left[leftPosition++]);
+	while (rightPosition < right.length) merged.push(right[rightPosition++]);
+	return merged;
+}
+
+/**
+ * Whether a received array item fully matches an expected item, with its projection. The pair is tested in
+ * a candidate-only state: most pairs do not match, and their diagnostics would be thrown away.
+ */
+function matchCandidate(
+	actualItem: unknown,
+	expectedItem: unknown,
+	state: ExtractionState,
+	itemPath: string,
+): { extracted: unknown; pairState: ExtractionState } | undefined {
+	if (cannotMatch(actualItem, expectedItem)) return undefined;
+	const pairState = createIsolatedExtractionState(state, true);
+	const extracted = extractMatchingStructure(actualItem, expectedItem, pairState, itemPath);
+	if (
+		!isEqual(extracted, expectedItem) ||
+		!pairState.allArrayItemsMatchedOneToOne ||
+		!pairState.allExplicitUndefinedKeysExist
+	) {
+		return undefined;
+	}
+	return { extracted, pairState };
+}
+
+/**
+ * A cheap and certain "no", so that large arrays are not compared in full pair by pair: two different
+ * primitives, or an expected object with a primitive field that the received object lacks or holds as a
+ * different primitive. Anything else is left to the full comparison.
+ */
+function cannotMatch(actualItem: unknown, expectedItem: unknown): boolean {
+	if (!isStructuredValue(expectedItem)) {
+		return !isStructuredValue(actualItem) && !Object.is(actualItem, expectedItem);
+	}
+	if (!isPlainObject(expectedItem) || !isPartialObjectTarget(actualItem)) return false;
+	for (const key of expectedKeys(expectedItem)) {
+		const expectedValue = expectedItem[key];
+		if (expectedValue === undefined || isStructuredValue(expectedValue)) continue;
+		if (!hasPartialKey(actualItem, key)) return true;
+		const actualValue = actualItem[key];
+		if (!isStructuredValue(actualValue) && !Object.is(actualValue, expectedValue)) return true;
+	}
+	return false;
 }
 
 function assignExpectedToActual(candidateActualIndexesByExpected: number[][], actualLength: number): number[] {
@@ -1546,15 +1997,19 @@ function assignExpectedToActual(candidateActualIndexesByExpected: number[][], ac
 	const assignedExpectedByActual = Array<number>(actualLength).fill(-1);
 	const assignedActualByExpected = Array<number>(candidateActualIndexesByExpected.length).fill(-1);
 
-	const tryAssign = (expectedIndex: number, seenActualIndexes: boolean[]): boolean => {
+	// A received item is tried once per round; stamping the round avoids a fresh "seen" array every round.
+	const seenInRound = new Int32Array(actualLength);
+	let round = 0;
+
+	const tryAssign = (expectedIndex: number): boolean => {
 		for (const actualIndex of candidateActualIndexesByExpected[expectedIndex]) {
-			if (seenActualIndexes[actualIndex]) {
+			if (seenInRound[actualIndex] === round) {
 				continue;
 			}
-			seenActualIndexes[actualIndex] = true;
+			seenInRound[actualIndex] = round;
 
 			const previousExpectedIndex = assignedExpectedByActual[actualIndex];
-			if (previousExpectedIndex === -1 || tryAssign(previousExpectedIndex, seenActualIndexes)) {
+			if (previousExpectedIndex === -1 || tryAssign(previousExpectedIndex)) {
 				assignedExpectedByActual[actualIndex] = expectedIndex;
 				assignedActualByExpected[expectedIndex] = actualIndex;
 				return true;
@@ -1565,7 +2020,8 @@ function assignExpectedToActual(candidateActualIndexesByExpected: number[][], ac
 	};
 
 	for (const expectedIndex of expectedOrder) {
-		tryAssign(expectedIndex, Array<boolean>(actualLength).fill(false));
+		round++;
+		tryAssign(expectedIndex);
 	}
 
 	return assignedActualByExpected;
@@ -1608,6 +2064,12 @@ function buildSubsetModeArraySubset(
 			return extractedByPair[expectedIndex][assignedActualIndex];
 		}
 
+		// A candidate that fails is discarded: no closest match is needed to explain it.
+		if (state.candidateOnly) {
+			state.allArrayItemsMatchedOneToOne = false;
+			return undefined;
+		}
+
 		const fallbackScores = actualArray.map((actualItem) => countDeepMatches(actualItem, expectedItem));
 		const fallbackIndex =
 			findBestDiagnosticActualIndexByScore(fallbackScores, usedActualIndexes, true) ??
@@ -1638,10 +2100,35 @@ function buildSubsetModeArraySubset(
 			getDeepestNestedMismatchPath(diagnosticState),
 		);
 
+		// Matching received items exist, but each of them is needed by another expected item.
+		const takenBy = candidateActualIndexesByExpected[expectedIndex]
+			.map((actualIndex) => ({ actualIndex, expectedIndex: assignedActualByExpected.indexOf(actualIndex) }))
+			.filter((taken) => taken.expectedIndex !== -1);
+		if (takenBy.length > 0) {
+			report.unmatchedExpectedItems[report.unmatchedExpectedItems.length - 1].takenBy = takenBy;
+			pushArrayMismatchDetail(state, describeTakenItem(path, expectedIndex, takenBy));
+		}
+
 		return diagnosticItem;
 	});
 
 	return extractedArray;
+}
+
+function describeTakenItem(
+	path: string,
+	expectedIndex: number,
+	takenBy: ReadonlyArray<{ actualIndex: number; expectedIndex: number }>,
+): string {
+	const shown = takenBy
+		.slice(0, 3)
+		.map((taken) => `actual[${taken.actualIndex}] (matched by expected[${taken.expectedIndex}])`)
+		.join(", ");
+	const more = takenBy.length > 3 ? ` and ${takenBy.length - 3} more` : "";
+	return (
+		`No unmatched received item is left for expected index ${expectedIndex} at ${path}[${expectedIndex}]: ` +
+		`it matches ${shown}${more}, and each received item can match only one expected item.`
+	);
 }
 
 function buildBestArraySubsetForExpected(
@@ -1650,13 +2137,28 @@ function buildBestArraySubsetForExpected(
 	state: ExtractionState,
 	path: string,
 ): unknown[] {
-	checkArrayLengthForMode(actualArray, expectedArray, state, path);
+	// A hole in the expected array is an expected `undefined`, as for toEqual; `map` would skip it.
+	const expectedItems = Array.from(expectedArray);
+	const lengthMismatch = checkArrayLengthForMode(actualArray, expectedItems, state, path);
+	// Both builders register their own report first.
+	const reportIndex = state.arrayReports.length;
+	const subset =
+		state.arrayMode === "exactOrder"
+			? buildExactOrderArraySubset(actualArray, expectedItems, state, path)
+			: buildSubsetModeArraySubset(actualArray, expectedItems, state, path);
+	if (lengthMismatch) state.arrayReports[reportIndex].lengthMismatch = true;
+	return subset;
+}
 
-	if (state.arrayMode === "exactOrder") {
-		return buildExactOrderArraySubset(actualArray, expectedArray, state, path);
+/** The projection shows a missing key as `undefined`; the failure message names it as missing. */
+function registerMissingKey(state: ExtractionState, path: string, expectedUndefined: boolean): void {
+	if (!expectedUndefined) {
+		if (!state.candidateOnly) state.missingKeyPaths.push(path);
+		return;
 	}
-
-	return buildSubsetModeArraySubset(actualArray, expectedArray, state, path);
+	if (!state.requireExplicitUndefinedKeyPresence) return;
+	state.allExplicitUndefinedKeysExist = false;
+	if (!state.candidateOnly) state.missingExplicitUndefinedPaths.push(path);
 }
 
 function extractMatchingStructure(actual: unknown, expected: unknown, state: ExtractionState, path: string): unknown {
@@ -1693,8 +2195,8 @@ function extractMatchingStructure(actual: unknown, expected: unknown, state: Ext
 			let value: unknown;
 			if (hasPartialKey(actual, key)) {
 				value = extractMatchingStructure(actual[key], expected[key], state, keyPath(path, key));
-			} else if (state.requireExplicitUndefinedKeyPresence && expected[key] === undefined) {
-				state.allExplicitUndefinedKeysExist = false;
+			} else {
+				registerMissingKey(state, keyPath(path, key), expected[key] === undefined);
 			}
 			// Define rather than assign: assigning an own "__proto__" key would set the prototype instead.
 			Object.defineProperty(result, key, { value, enumerable: true, writable: true, configurable: true });
@@ -1706,9 +2208,16 @@ function extractMatchingStructure(actual: unknown, expected: unknown, state: Ext
 	return actual;
 }
 
-/** Cyclic partial structures are unsupported; shared non-cyclic references are valid. */
+/**
+ * Cyclic partial structures are unsupported; shared non-cyclic references are valid.
+ *
+ * With `readGetters` off (the received value), accessor properties are not invoked: only the keys named in
+ * the expected structure are ever read from the received value, and that traversal is bounded by the
+ * (acyclic) expected structure.
+ */
 function assertAcyclicPartialInput(
 	value: unknown,
+	readGetters: boolean,
 	active = new WeakSet<object>(),
 	checked = new WeakSet<object>(),
 ): void {
@@ -1716,7 +2225,17 @@ function assertAcyclicPartialInput(
 	if (active.has(value)) throw new TypeError("toEqualPartially does not support circular objects or arrays.");
 	if (checked.has(value)) return;
 	active.add(value);
-	for (const child of Object.values(value)) assertAcyclicPartialInput(child, active, checked);
+	for (const child of childValues(value, readGetters)) assertAcyclicPartialInput(child, readGetters, active, checked);
 	active.delete(value);
 	checked.add(value);
+}
+
+function childValues(value: unknown[] | Record<PropertyKey, unknown>, readGetters: boolean): unknown[] {
+	if (readGetters || Array.isArray(value)) return Object.values(value);
+	const values: unknown[] = [];
+	for (const key of Object.keys(value)) {
+		const descriptor = Object.getOwnPropertyDescriptor(value, key);
+		if (descriptor && "value" in descriptor) values.push(descriptor.value);
+	}
+	return values;
 }
