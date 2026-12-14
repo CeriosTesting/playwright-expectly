@@ -14,7 +14,10 @@ export type ParsedISO =
 // `T`/`Z`, `HH:mm` offsets, a single time-zone annotation and no calendar annotations.
 const DATE = String.raw`\d{4}-\d{2}-\d{2}`;
 const TIME = String.raw`\d{2}:\d{2}:(\d{2})(?:\.\d{1,9})?`;
-const OFFSET = String.raw`Z|[+-]\d{2}:\d{2}`;
+/** A `±HH:mm` UTC offset with hours 00-23 and minutes 00-59; Temporal would wrap `+05:99` to `+06:39`. */
+export const UTC_OFFSET = String.raw`[+-](?:[01]\d|2[0-3]):[0-5]\d`;
+const OFFSET = `Z|${UTC_OFFSET}`;
+const UTC_OFFSET_ANNOTATION = new RegExp(`^${UTC_OFFSET}$`);
 const ZONE = String.raw`\[([A-Za-z0-9_/+:-]+)\]`;
 
 const PATTERNS: Record<ISOKind, RegExp> = {
@@ -55,6 +58,9 @@ function interpret(kind: ISOKind, value: string, match: RegExpExecArray): Parsed
 			return { kind, value: T.Instant.from(value), offset: normalizeOffset(match[2]) };
 		case "zonedDateTime": {
 			if (match[2] === "-00:00") throw new RangeError("the unknown-offset marker -00:00 is not a valid offset");
+			if (/^[+-]/.test(match[3]) && !UTC_OFFSET_ANNOTATION.test(match[3])) {
+				throw new RangeError(`the offset annotation [${match[3]}] is out of range`);
+			}
 			const parsed = T.ZonedDateTime.from(value, { offset: "reject", disambiguation: "reject" });
 			return { kind, value: parsed, offset: match[2] === undefined ? undefined : normalizeOffset(match[2]) };
 		}

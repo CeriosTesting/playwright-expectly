@@ -79,10 +79,14 @@ export function isInRange(point: Point, start: Point, end: RangeEnd): boolean {
 	return comparePoints(point, start) >= 0 && (end.exclusive ? toEnd < 0 : toEnd <= 0);
 }
 
-/** Throws when an inclusive range is inverted. */
-export function assertRangeOrder(start: Point, end: Point): void {
-	if (comparePoints(start, end) > 0) {
-		throw new TypeError(`Invalid range: start date ${start.display} is after end date ${end.display}`);
+/**
+ * Throws when a range is inverted. Checks the end as `rangeEnd()` widened it, so a start earlier on the day
+ * of a whole-day end date is in order.
+ */
+export function assertRangeOrder(start: Point, end: RangeEnd): void {
+	const toEnd = comparePoints(start, end.point);
+	if (end.exclusive ? toEnd >= 0 : toEnd > 0) {
+		throw new TypeError(`Invalid range: start date ${start.display} is after end date ${end.point.display}`);
 	}
 }
 

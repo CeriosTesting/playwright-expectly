@@ -186,10 +186,11 @@ export const expectlyDateChronologyMatchers = withMatcherState({
 			["actual date", "start date", "end date"],
 			options?.timeZone,
 		);
-		assertRangeOrder(start, end);
+		const range = rangeEnd(end, endValue);
+		assertRangeOrder(start, range);
 		return dateMatcherResult(this, {
 			name: "toBeBetween",
-			pass: isInRange(received, start, rangeEnd(end, endValue)),
+			pass: isInRange(received, start, range),
 			expectation: "be between (inclusive)",
 			lines: () => [
 				["Start", start.display, "expected"],

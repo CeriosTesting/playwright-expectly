@@ -26,7 +26,7 @@ import {
 import type { DayOfWeek, MonthCode, MonthName } from "../types/matcher-types";
 
 import type { MessageLine } from "./date-matcher-utils";
-import { dateMatcherResult, zoneLine } from "./date-matcher-utils";
+import { dateMatcherResult, rejectTimeZoneWithoutAbsolute, zoneLine } from "./date-matcher-utils";
 
 const MONTH_NAMES: readonly MonthName[] = [
 	"January",
@@ -99,8 +99,12 @@ function onCalendars(
 	inputs: readonly [unknown, string][],
 	options: CalendarFieldOptions | undefined,
 	readsFields: boolean,
+	relative = false,
 ): CalendarValue[] {
 	const values = inputs.map(([input, label]) => normalize(input, label));
+	// Local values are already on the calendar, so a zone could only be ignored. Relative matchers are the
+	// exception: the zone decides which day it is now.
+	if (!relative) rejectTimeZoneWithoutAbsolute(options?.timeZone, values);
 	const zone = resolveTimeZone(options?.timeZone, ...values);
 	const shared = readsFields ? resolveCalendar(options?.calendar, ...values) : undefined;
 	return values.map((value, index) => {
@@ -109,8 +113,13 @@ function onCalendars(
 	});
 }
 
-function onCalendar(actual: unknown, options: CalendarFieldOptions | undefined, readsFields = false): CalendarValue {
-	return onCalendars([[actual, "actual date"]], options, readsFields)[0];
+function onCalendar(
+	actual: unknown,
+	options: CalendarFieldOptions | undefined,
+	readsFields = false,
+	relative = false,
+): CalendarValue {
+	return onCalendars([[actual, "actual date"]], options, readsFields, relative)[0];
 }
 
 function onSameCalendar(
@@ -287,6 +296,7 @@ function relativeDay(
 		actual,
 		{ ...options, timeZone: options?.timeZone ?? actualZone ?? nowZone },
 		readsFields,
+		true,
 	);
 	const today = currentInstant(options?.now)
 		.toZonedDateTimeISO(received.timeZone)
