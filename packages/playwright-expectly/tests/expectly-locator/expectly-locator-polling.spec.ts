@@ -202,6 +202,26 @@ test.describe("locator polling - page closed while polling", () => {
 	});
 });
 
+test.describe("count, order and visible-count matchers - page closed while polling", () => {
+	const cases: Array<[string, (items: Locator) => Promise<unknown>]> = [
+		["toHaveCountGreaterThan", (items) => expectlyLocator(items).toHaveCountGreaterThan(5, { timeout: 10000 })],
+		["toHaveTextsInAscendingOrder", (items) => expectlyLocator(items).toHaveTextsInAscendingOrder({ timeout: 10000 })],
+		["toHaveCountVisible", (items) => expectlyLocator(items).toHaveCountVisible(5, { timeout: 10000 })],
+	];
+
+	for (const [name, assertion] of cases) {
+		test(`${name} fails with the polling note instead of a raw page error`, async ({ page }) => {
+			await page.setContent("<ul><li>b</li><li>a</li></ul>");
+			const rejected = getRejectedError(assertion(page.locator("li")));
+			await page.waitForTimeout(300);
+			await page.close();
+			const error = await rejected;
+			expect(error.message).not.toMatch(/Target page, context or browser has been closed/);
+			expect(error.message).toMatch(/Polling stopped after \d+ms of 10000ms: the page was closed\./);
+		});
+	}
+});
+
 test.describe("toBeStable - page closed while polling", () => {
 	test("should fail the .not form too, since stability could not be determined", async ({ page }) => {
 		await page.setContent("<div>one</div>");

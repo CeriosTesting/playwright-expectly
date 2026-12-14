@@ -102,3 +102,18 @@ test.describe("toMatchFuzzy", () => {
 		});
 	});
 });
+
+test.describe("toMatchFuzzy - exploratory regressions", () => {
+	test("threshold 100 only passes for strings equal after preprocessing", () => {
+		const base = "The quick brown fox jumps over the lazy dog. ".repeat(6);
+		const changed = base.replace("lazy", "lazx");
+		expectlyFuzzyString(changed).not.toMatchFuzzy(base, 100);
+		expectlyFuzzyString(base.toUpperCase()).toMatchFuzzy(base, 100);
+	});
+
+	test("rejects a non-string expected value", () => {
+		expect(() => expectlyFuzzyString("123").toMatchFuzzy(123 as unknown as string)).toThrow(
+			"toMatchFuzzy: expected value must be a string, got: number",
+		);
+	});
+});

@@ -50,6 +50,7 @@ async function countMatcher(
 			actualCount = await countElements(locator, visible);
 			return rule.holds(actualCount);
 		},
+		{ target: locator.page() },
 	);
 
 	const elements = visible ? "visible elements" : "elements";

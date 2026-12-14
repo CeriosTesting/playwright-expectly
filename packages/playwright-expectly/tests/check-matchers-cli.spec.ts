@@ -64,6 +64,14 @@ test.describe("check-matchers arguments", () => {
 		expect(broken.stderr).toContain(`Cannot load ${fixtures}/throws-on-load.ts`);
 		expect(broken.stderr).toContain("boom: this module cannot be loaded");
 	});
+
+	test("reports a module that exports no matchers instead of passing it", async () => {
+		const empty = await check(`${fixtures}/clashing-sources.ts#clean`, "tests/common/assertion-utils.ts");
+		expect(empty.code).toBe(2);
+		expect(empty.stderr).toContain(
+			"tests/common/assertion-utils.ts exports no object of matcher functions and no expect instance.",
+		);
+	});
 });
 
 test.describe("check-matchers reports", () => {

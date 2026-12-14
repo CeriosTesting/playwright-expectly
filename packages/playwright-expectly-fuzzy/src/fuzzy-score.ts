@@ -28,7 +28,22 @@ export function fuzzyScore(actual: string, expected: string, options?: FuzzyOpti
 	const processedExpected = preprocess(expected, caseSensitive);
 	// fuzzball scores two empty strings as 0; strings that are equal after preprocessing are a full match.
 	if (processedActual === processedExpected) return 100;
-	return fuzz.token_sort_ratio(processedActual, processedExpected, { full_process: false });
+	// Word order is ignored, so the same words in any order are a full match.
+	if (sortWords(processedActual) === sortWords(processedExpected)) return 100;
+	// fuzzball rounds its ratio, so long strings that differ by one character would score 100 too.
+	return Math.min(99, fuzz.token_sort_ratio(processedActual, processedExpected, { full_process: false }));
+}
+
+function sortWords(text: string): string {
+	return text.split(" ").sort().join(" ");
+}
+
+export function validateExpected(assertionName: string, expected: unknown): asserts expected is string {
+	if (typeof expected !== "string") {
+		throw new TypeError(
+			`${assertionName}: expected value must be a string, got: ${expected === null ? "null" : typeof expected}`,
+		);
+	}
 }
 
 export function validateThreshold(assertionName: string, threshold: unknown): void {

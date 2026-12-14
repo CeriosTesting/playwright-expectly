@@ -2,7 +2,7 @@ import { withMatcherState } from "@cerios/playwright-expectly-core";
 import type { Expect } from "@playwright/test";
 import { expect as baseExpect } from "@playwright/test";
 
-import { type FuzzyOptions, fuzzyScore, validateThreshold } from "./fuzzy-score";
+import { type FuzzyOptions, fuzzyScore, validateExpected, validateThreshold } from "./fuzzy-score";
 
 /**
  * Expectly Custom matcher for fuzzy string validation.
@@ -12,6 +12,7 @@ export const expectlyFuzzyStringMatchers = withMatcherState({
 		const assertionName = "toMatchFuzzy";
 		const actual = matcher;
 		validateThreshold(assertionName, threshold);
+		validateExpected(assertionName, expected);
 		if (typeof actual !== "string") {
 			throw new TypeError(
 				`${assertionName}: received value must be a string, got: ${actual === null ? "null" : typeof actual}`,

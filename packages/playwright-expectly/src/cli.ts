@@ -168,6 +168,10 @@ function sourcesFromNamespace(namespace: Record<string, unknown>, label: string,
 		const sources = Object.entries(namespace)
 			.filter((entry): entry is [string, MatcherSource] => isSource(entry[1]))
 			.map(([name, source]) => ({ label: `${label}#${name}`, source }));
+		// A module that contributes nothing would otherwise let the check pass without comparing it.
+		if (sources.length === 0) {
+			return { error: `${label} exports no object of matcher functions and no expect instance.` };
+		}
 		return { sources };
 	}
 	const value = namespace[exportName];
