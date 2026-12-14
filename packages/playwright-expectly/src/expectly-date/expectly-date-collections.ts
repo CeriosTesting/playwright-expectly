@@ -1,6 +1,5 @@
 import { withMatcherState } from "@cerios/playwright-expectly-core";
 
-import type { Point } from "../date-time/compare";
 import {
 	addToPoint,
 	alignPoints,
@@ -12,11 +11,12 @@ import {
 	pointKey,
 	rangeEnd,
 } from "../date-time/compare";
+import type { Point } from "../date-time/compare";
 import { formatDuration, nonNegativeDuration } from "../date-time/durations";
-import type { NormalizedDateTime } from "../date-time/inputs";
 import { normalize } from "../date-time/inputs";
-import type { Duration, PlainDate } from "../date-time/temporal";
+import type { NormalizedDateTime } from "../date-time/inputs";
 import { ISO_CALENDAR, getTemporal } from "../date-time/temporal";
+import type { Duration, PlainDate } from "../date-time/temporal";
 import type {
 	CalendarFieldOptions,
 	DateInput,
@@ -26,7 +26,12 @@ import type {
 } from "../date-time/types";
 import { calendarDate, inCalendar, resolveCalendar, resolveTimeZone } from "../date-time/zones";
 
-import { dateMatcherResult, indexLabels, normalizeDateArray } from "./date-matcher-utils";
+import {
+	dateMatcherResult,
+	indexLabels,
+	normalizeDateArray,
+	rejectTimeZoneWithoutAbsolute,
+} from "./date-matcher-utils";
 
 type ConsecutiveUnit = "day" | "month" | "year";
 
@@ -46,6 +51,10 @@ function alignForDuration(
 	options: CalendarFieldOptions | undefined,
 ): { points: Point[]; calendar: string } {
 	const values = normalizeDateArray(actual, minimum);
+	// Days and longer units are added DST-aware in one zone: values in different zones must not let their order
+	// pick it, so resolve it as the other zone-dependent matchers do (which throws on a conflict).
+	const zoneDependent = duration.years !== 0 || duration.months !== 0 || duration.weeks !== 0 || duration.days !== 0;
+	if (options?.timeZone === undefined && zoneDependent) resolveTimeZone(undefined, ...values);
 	const points = alignPoints(values, indexLabels(values), options?.timeZone);
 	const usesCalendar = options?.calendar !== undefined || duration.years !== 0 || duration.months !== 0;
 	return { points, calendar: usesCalendar ? resolveCalendar(options?.calendar, ...values) : ISO_CALENDAR };
@@ -141,6 +150,7 @@ function calendarDates(
 	timeZone: string | undefined,
 	calendar = ISO_CALENDAR,
 ): PlainDate[] {
+	rejectTimeZoneWithoutAbsolute(timeZone, values);
 	const zone = resolveTimeZone(timeZone, ...values);
 	return values.map((value, index) => inCalendar(calendarDate(value, zone, `date at index ${index}`), calendar));
 }
@@ -221,8 +231,8 @@ export const expectlyDateCollectionMatchers = withMatcherState({
 			["start date", "end date", ...indexLabels(values)],
 			options?.timeZone,
 		);
-		assertRangeOrder(start, end);
 		const range = rangeEnd(end, endValue);
+		assertRangeOrder(start, range);
 		const outOfRange = points.filter((point) => !isInRange(point, start, range));
 		return dateMatcherResult(this, {
 			name: "toHaveDatesWithinRange",

@@ -4,7 +4,6 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import type { DuplicateMatcherReport, ExpectLike, MatcherSource } from "./matcher-duplicates-check";
 import {
 	findDuplicateMatchers,
 	formatDuplicateMatcherReport,
@@ -12,6 +11,7 @@ import {
 	isMatcherDictionary,
 	playwrightBuiltinMatcherNames,
 } from "./matcher-duplicates-check";
+import type { DuplicateMatcherReport, ExpectLike, MatcherSource } from "./matcher-duplicates-check";
 
 export type CheckMatchersIo = {
 	/** The project to check; defaults to `process.cwd()`. */
@@ -168,6 +168,10 @@ function sourcesFromNamespace(namespace: Record<string, unknown>, label: string,
 		const sources = Object.entries(namespace)
 			.filter((entry): entry is [string, MatcherSource] => isSource(entry[1]))
 			.map(([name, source]) => ({ label: `${label}#${name}`, source }));
+		// A module that contributes nothing would otherwise let the check pass without comparing it.
+		if (sources.length === 0) {
+			return { error: `${label} exports no object of matcher functions and no expect instance.` };
+		}
 		return { sources };
 	}
 	const value = namespace[exportName];

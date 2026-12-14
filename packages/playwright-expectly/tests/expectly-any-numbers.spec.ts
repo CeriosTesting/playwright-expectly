@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 
 import { getRejectedErrorSync, stripAnsi } from "../../../tests/common/assertion-utils";
 import { expectly } from "../src/expectly";
-import type { NearOptions } from "../src/expectly-any";
 import { expectlyAny } from "../src/expectly-any";
+import type { NearOptions } from "../src/expectly-any";
 
 test.describe("toBeNear", () => {
 	test("allows an absolute tolerance, inclusive", () => {

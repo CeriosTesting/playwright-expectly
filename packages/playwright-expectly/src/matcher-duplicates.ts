@@ -2,16 +2,16 @@
 // the default source of built-in matcher names.
 import { expect as baseExpect } from "@playwright/test";
 
+import {
+	assertNoDuplicateMatchers as assertNoDuplicateMatchersWith,
+	findDuplicateMatchers as findDuplicateMatchersWith,
+	playwrightBuiltinMatcherNames as playwrightBuiltinMatcherNamesOf,
+} from "./matcher-duplicates-check";
 import type {
 	DuplicateMatcherReport,
 	ExpectLike,
 	FindDuplicateMatchersOptions,
 	MatcherSource,
-} from "./matcher-duplicates-check";
-import {
-	assertNoDuplicateMatchers as assertNoDuplicateMatchersWith,
-	findDuplicateMatchers as findDuplicateMatchersWith,
-	playwrightBuiltinMatcherNames as playwrightBuiltinMatcherNamesOf,
 } from "./matcher-duplicates-check";
 
 export { DuplicateMatcherError, formatDuplicateMatcherReport } from "./matcher-duplicates-check";

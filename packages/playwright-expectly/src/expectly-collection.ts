@@ -1,6 +1,6 @@
 import { withMatcherState } from "@cerios/playwright-expectly-core";
-import type { Expect, ExpectMatcherState } from "@playwright/test";
 import { expect as baseExpect } from "@playwright/test";
+import type { Expect, ExpectMatcherState } from "@playwright/test";
 
 import { assertReceivedType } from "./matchers/common-utils";
 import { isEqual } from "./matchers/equality";
@@ -93,6 +93,12 @@ function assertNonEmpty(assertionName: string, label: string, value: readonly un
 	if (value.length === 0) throw new TypeError(`${assertionName}: ${label} must not be empty`);
 }
 
+function assertEntryPairs(assertionName: string, entries: readonly unknown[]): void {
+	if (entries.some((entry) => !Array.isArray(entry) || entry.length !== 2)) {
+		throw new TypeError(`${assertionName}: every entry must be a [key, value] pair`);
+	}
+}
+
 function hasEntry(received: Record<PropertyKey, unknown>, entry: unknown): boolean {
 	if (!Array.isArray(entry) || entry.length !== 2) return false;
 	const [key, value] = entry as [PropertyKey, unknown];
@@ -108,7 +114,8 @@ export const expectlyCollectionMatchers = withMatcherState({
 		const assertionName = "toSatisfyAll";
 		assertReceivedType(assertionName, received, "array");
 		assertPredicate(assertionName, predicate);
-		const failing = received.flatMap((value, index) => (predicate(value, index) ? [] : [index]));
+		// Array.from visits holes as undefined, as toSatisfyAny (findIndex) does; flatMap would skip them.
+		const failing = Array.from(received).flatMap((value, index) => (predicate(value, index) ? [] : [index]));
 		return result(
 			this,
 			assertionName,
@@ -179,6 +186,7 @@ export const expectlyCollectionMatchers = withMatcherState({
 		const assertionName = "toIncludeAnyMembers";
 		assertReceivedType(assertionName, received, "array");
 		assertArgumentArray(assertionName, "expected", expected);
+		assertNonEmpty(assertionName, "expected", expected);
 		const found = expected.filter((member) => containsEqual(received, member));
 		return result(
 			this,
@@ -358,6 +366,7 @@ export const expectlyCollectionMatchers = withMatcherState({
 		const assertionName = "toContainEntries";
 		assertObject(assertionName, received);
 		assertArgumentArray(assertionName, "entries", entries);
+		assertEntryPairs(assertionName, entries);
 		const mismatched = entries.filter(
 			([key, value]) => !Object.prototype.hasOwnProperty.call(received, key) || !isEqual(received[key], value),
 		);
@@ -378,9 +387,7 @@ export const expectlyCollectionMatchers = withMatcherState({
 		assertObject(assertionName, received);
 		assertArgumentArray(assertionName, "entries", entries);
 		assertNonEmpty(assertionName, "entries", entries);
-		if (entries.some((entry) => !Array.isArray(entry) || entry.length !== 2)) {
-			throw new TypeError(`${assertionName}: every entry must be a [key, value] pair`);
-		}
+		assertEntryPairs(assertionName, entries);
 		const found = entries.filter((entry) => hasEntry(received, entry));
 		return result(
 			this,

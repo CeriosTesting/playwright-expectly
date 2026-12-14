@@ -1,7 +1,7 @@
 import { assertLocators, withMatcherState, runPolledMatcher } from "@cerios/playwright-expectly-core";
 import { PollOptions } from "@cerios/playwright-expectly-core";
-import type { Expect } from "@playwright/test";
 import { expect as baseExpect, Locator } from "@playwright/test";
+import type { Expect } from "@playwright/test";
 
 /** Counts the matching elements that Playwright considers visible, without waiting for any of them. */
 export async function countVisibleElements(locator: Locator): Promise<number> {
@@ -24,25 +24,22 @@ export const expectlyLocatorVisibilityMatchers = withMatcherState({
 		assertLocators([locator]);
 		let pass: boolean = false;
 		let visibleCount: number = 0;
-		let locatorError: Error | undefined;
 
 		// An impossible count would never match, so `.not` would pass without checking anything.
 		if (typeof count !== "number" || !Number.isInteger(count) || count < 0) {
 			throw new TypeError(`${assertionName}: count must be a non-negative integer, got: ${String(count)}`);
 		}
 
-		pass = await runPolledMatcher(this, options, async () => {
-			try {
+		// The runner rethrows a read error, and stops with a note when the page closes mid-read.
+		pass = await runPolledMatcher(
+			this,
+			options,
+			async () => {
 				visibleCount = await countVisibleElements(locator);
 				return visibleCount === count;
-			} catch (e: unknown) {
-				locatorError = e instanceof Error ? e : new Error(String(e));
-				throw e;
-			}
-		});
-		if (locatorError) {
-			throw locatorError;
-		}
+			},
+			{ target: locator.page() },
+		);
 
 		const message = (): string => {
 			const hint = this.utils.matcherHint(assertionName, undefined, undefined, {

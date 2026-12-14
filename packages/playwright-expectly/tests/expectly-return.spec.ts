@@ -1,9 +1,11 @@
+import { pathToFileURL } from "node:url";
+
 import { expect, test } from "@playwright/test";
 import type { MatcherReturnType } from "@playwright/test";
 
 import { getRejectedErrorSync, stripAnsi } from "../../../tests/common/assertion-utils";
 import { expectly, expectlyMatchers } from "../src/expectly";
-import { withReturn } from "../src/expectly-return";
+import { parseFrameLocation, withReturn, withReturnUnlocated } from "../src/expectly-return";
 import type { ExpectWithReturn } from "../src/expectly-return";
 
 function checkPollAndReturnMatcherTypes(matchers: ReturnType<typeof expectly.pollAndReturn<string>>): Promise<string> {
@@ -18,6 +20,78 @@ function checkPollAndReturnMatcherTypes(matchers: ReturnType<typeof expectly.pol
 }
 
 void checkPollAndReturnMatcherTypes;
+
+type Order = { id: number };
+
+/** Type-checked by `npm run lint`: a passed matcher narrows the polled value (#119), overloads stay (#117). */
+async function checkPollAndReturnResultTypes(
+	findOrder: () => Promise<Order | undefined>,
+	findNullable: () => Order | null,
+	readFlag: () => boolean | undefined,
+	readImage: () => Buffer,
+): Promise<void> {
+	const defined: Order = await expectly.pollAndReturn(findOrder).toBeDefined();
+	const notUndefined: Order = await expectly.pollAndReturn(findOrder).not.toBeUndefined();
+	const notNull: Order = await expectly.pollAndReturn(findNullable).not.toBeNull();
+	const truthy: Order = await expectly.pollAndReturn(findOrder).toBeTruthy();
+	const notFalsy: true = await expectly.pollAndReturn(readFlag).not.toBeFalsy();
+	const isNull: null = await expectly.pollAndReturn(findNullable).toBeNull();
+	const isUndefined: undefined = await expectly.pollAndReturn(findOrder).toBeUndefined();
+	const notDefined: undefined = await expectly.pollAndReturn(findOrder).not.toBeDefined();
+	const falsy: false | undefined = await expectly.pollAndReturn(readFlag).toBeFalsy();
+	const notTruthy: null = await expectly.pollAndReturn(findNullable).not.toBeTruthy();
+	const fromNative: Order = await withReturn(expect).pollAndReturn(findOrder).toBeDefined();
+
+	// Any other matcher resolves with the polled type as it is.
+	const matched: Order | undefined = await expectly.pollAndReturn(findOrder).toEqual({ id: 1 });
+	// @ts-expect-error toEqual() does not prove that the value is defined.
+	const matchedOrder: Order = await expectly.pollAndReturn(findOrder).toEqual({ id: 1 });
+
+	// A soft poll also resolves after a failure, with the last polled value: it must not narrow.
+	const soft: Order | undefined = await expectly.soft.pollAndReturn(findOrder).toBeDefined();
+	// @ts-expect-error A soft poll does not narrow.
+	const softOrder: Order = await expectly.soft.pollAndReturn(findOrder).toBeDefined();
+	// @ts-expect-error A soft negated poll may resolve with the null that failed it.
+	const softNotNull: Order | undefined = await expectly.soft.pollAndReturn(findNullable).not.toBeNull();
+	// @ts-expect-error A soft poll from configure() does not narrow.
+	const configuredSoft: Order = await expectly.configure({ soft: true }).pollAndReturn(findOrder).toBeTruthy();
+
+	// Every overload of a native matcher is kept.
+	const namedSnapshot: Buffer = await expectly.pollAndReturn(readImage).toMatchSnapshot("image.png");
+	const namedSnapshotWithOptions: Buffer = await expectly
+		.pollAndReturn(readImage)
+		.toMatchSnapshot("image.png", { threshold: 0.1 });
+	const snapshotByOptions: Buffer = await expectly.pollAndReturn(readImage).not.toMatchSnapshot({ name: "image.png" });
+	// @ts-expect-error Arguments are still checked against the overloads.
+	void expectly.pollAndReturn(readImage).toMatchSnapshot(5);
+	// @ts-expect-error The callback must be a function.
+	void expectly.pollAndReturn(readImage()).toBeDefined();
+
+	void [
+		defined,
+		notUndefined,
+		notNull,
+		truthy,
+		notFalsy,
+		isNull,
+		isUndefined,
+		notDefined,
+		falsy,
+		notTruthy,
+		fromNative,
+		matched,
+		matchedOrder,
+		soft,
+		softOrder,
+		softNotNull,
+		configuredSoft,
+		namedSnapshot,
+		namedSnapshotWithOptions,
+		snapshotByOptions,
+	];
+}
+
+void checkPollAndReturnResultTypes;
 
 test.describe("pollAndReturn", () => {
 	test("supports expectly custom matchers", async () => {
@@ -48,6 +122,147 @@ test.describe("pollAndReturn", () => {
 		await expect(
 			expectly.pollAndReturn(() => "PENDING", { timeout: 100, intervals: [10] }).toBe("COMPLETED"),
 		).rejects.toThrow();
+	});
+});
+
+test.describe("pollAndReturn - exploratory regressions", () => {
+	function firstFrame(error: unknown): string {
+		const stack = error instanceof Error ? (error.stack ?? "") : "";
+		return stack.split("\n").find((line) => line.trimStart().startsWith("at ")) ?? "";
+	}
+
+	test("an error thrown by the callback keeps its own stack (#114)", async () => {
+		function readMissingValue(): number {
+			throw new TypeError("no value yet");
+		}
+
+		const error: unknown = await expectly
+			.pollAndReturn(() => readMissingValue())
+			.toBe(1)
+			.catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(TypeError);
+		expect(firstFrame(error)).toContain("readMissingValue");
+		expect((error as Error).stack).toContain("expectly-return.spec.ts");
+	});
+
+	test("an assertion failure points at the matcher call and at nothing internal (#114, #115)", async () => {
+		const error: unknown = await expectly
+			.pollAndReturn(() => 1, { timeout: 30, intervals: [1] })
+			.not.toBe(1)
+			.catch((caught: unknown) => caught);
+
+		expect(firstFrame(error)).toContain("expectly-return.spec.ts");
+		for (const internal of ["expectly-return.ts", "expectly-poll-and-return", "node_modules"]) {
+			expect(firstFrame(error)).not.toContain(internal);
+		}
+		expect(stripAnsi((error as Error).message)).toContain("expect(received).not.toBe(expected)");
+	});
+
+	test("a first argument that is not a function is rejected by name (#116)", () => {
+		const pollAndReturn = (callback: unknown): unknown => expectly.pollAndReturn(callback as () => unknown);
+
+		for (const wrong of [5, "https://example.com", undefined, null, Promise.resolve(1), { then: 1 }]) {
+			expect(() => pollAndReturn(wrong)).toThrow(TypeError);
+			expect(() => pollAndReturn(wrong)).toThrow(
+				"`expect.pollAndReturn()` accepts only a function as its first argument.",
+			);
+		}
+		expect(() => expectly.soft.pollAndReturn(5 as unknown as () => unknown)).toThrow(TypeError);
+	});
+
+	test("a negated matcher object has no not of its own, as with expect.poll() (#116)", () => {
+		const negated: object = expectly.pollAndReturn(() => 1).not;
+
+		expect(Reflect.get(negated, "not")).toBeUndefined();
+		expect(Reflect.get(expect.poll(() => 1).not, "not")).toBeUndefined();
+	});
+
+	test("a matcher object can be reused, detached and called concurrently", async () => {
+		let calls = 0;
+		const matchers = expectly.pollAndReturn(() => ++calls, { intervals: [1] });
+		const { toBeGreaterThan } = matchers;
+
+		const [first, second] = await Promise.all([toBeGreaterThan(3), matchers.toBeGreaterThan(6)]);
+
+		expect(first).toBeGreaterThan(3);
+		expect(second).toBeGreaterThan(6);
+		expect(await matchers.not.toBe(0)).toBeGreaterThan(0);
+	});
+});
+
+test.describe("call-site parsing (#118)", () => {
+	test("reads frames with and without a function name", () => {
+		expect(parseFrameLocation("    at run (C:\\work\\tests\\a.spec.ts:12:34)")).toEqual({
+			file: "C:\\work\\tests\\a.spec.ts",
+			line: 12,
+			column: 34,
+		});
+		expect(parseFrameLocation("    at /home/me/tests/a.spec.ts:7:2")).toEqual({
+			file: "/home/me/tests/a.spec.ts",
+			line: 7,
+			column: 2,
+		});
+		expect(parseFrameLocation("    at async /home/me/tests/a.spec.ts:7:2")?.file).toBe("/home/me/tests/a.spec.ts");
+		expect(parseFrameLocation("    at new Helper (/home/me/tests/helper.ts:3:9)")?.file).toBe(
+			"/home/me/tests/helper.ts",
+		);
+		expect(parseFrameLocation("    at Object.<anonymous> (/home/me/a.ts:1:1)")?.line).toBe(1);
+	});
+
+	test("keeps a path that contains parentheses whole", () => {
+		expect(parseFrameLocation("    at C:\\Projects (old)\\tests\\a.spec.ts:7:2")).toEqual({
+			file: "C:\\Projects (old)\\tests\\a.spec.ts",
+			line: 7,
+			column: 2,
+		});
+		expect(parseFrameLocation("    at helper (C:\\Projects (old)\\tests (copy)\\a.spec.ts:11:10)")).toEqual({
+			file: "C:\\Projects (old)\\tests (copy)\\a.spec.ts",
+			line: 11,
+			column: 10,
+		});
+		expect(parseFrameLocation("    at /home/me/app (v2)/a.spec.ts:7:2")?.file).toBe("/home/me/app (v2)/a.spec.ts");
+	});
+
+	test("reads file URLs and ignores frames without a location", () => {
+		const fromUrl = parseFrameLocation(`    at ${pathToFileURL(__filename).href}:5:3`);
+		expect(fromUrl).toEqual({ file: __filename, line: 5, column: 3 });
+		expect(parseFrameLocation("    at <anonymous>")).toBeUndefined();
+		expect(parseFrameLocation("    at Array.map (<anonymous>)")).toBeUndefined();
+		expect(parseFrameLocation("")).toBeUndefined();
+	});
+});
+
+test.describe("withReturn when the Playwright package cannot be located", () => {
+	const unlocated: ExpectWithReturn = withReturnUnlocated(expect);
+
+	test("return-aware assertions resolve with the passing value", async () => {
+		let attempts = 0;
+
+		expect(await unlocated.pollAndReturn(() => ++attempts, { intervals: [1] }).toBeGreaterThan(2)).toBe(3);
+		expect(await unlocated.pollAndReturn(() => "READY").not.toBe("PENDING")).toBe("READY");
+		expect(await unlocated(() => 42).toPassAndReturn({ timeout: 100 })).toBe(42);
+		expect(
+			await unlocated
+				.configure({ timeout: 100 })
+				.pollAndReturn(() => 1)
+				.toBe(1),
+		).toBe(1);
+	});
+
+	test("failures point at the call", async () => {
+		const error: unknown = await unlocated
+			.pollAndReturn(() => 1, { timeout: 30, intervals: [1] })
+			.toBe(2)
+			.catch((caught: unknown) => caught);
+		const typedError = getRejectedErrorSync(() => unlocated.not.toBeNull(null));
+
+		for (const failure of [error, typedError]) {
+			expect((failure as Error).stack).toContain("expectly-return.spec.ts");
+			expect((failure as Error).stack).not.toContain("expectly-return.ts");
+			expect((failure as Error & { matcherResult?: unknown }).matcherResult).toBeDefined();
+		}
+		expect(() => unlocated.toBeDefined("x")).not.toThrow();
 	});
 });
 

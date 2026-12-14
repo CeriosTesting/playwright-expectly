@@ -112,3 +112,11 @@ test.describe("expectLocator - toHaveStyles", () => {
 		expect(error.message).toContain("non-empty object");
 	});
 });
+
+test.describe("text order - numeric: false", () => {
+	test("an explicit default keeps code-unit order", async ({ page }) => {
+		await page.setContent("<ul><li>B</li><li>a</li></ul>");
+		await expectlyLocator(page.locator("li")).toHaveTextsInAscendingOrder();
+		await expectlyLocator(page.locator("li")).toHaveTextsInAscendingOrder({ numeric: false });
+	});
+});

@@ -1,14 +1,14 @@
 import { withMatcherState } from "@cerios/playwright-expectly-core";
 
 import { normalize, normalizeAs } from "../date-time/inputs";
+import { ISO_FORMATS, parseISOValue, UTC_OFFSET } from "../date-time/iso";
 import type { ISOKind } from "../date-time/iso";
-import { ISO_FORMATS, parseISOValue } from "../date-time/iso";
 import type { DateTimeInput, ISODateTimeValidationOptions } from "../date-time/types";
 import { validateTimeZone } from "../date-time/zones";
 
 import { dateMatcherResult } from "./date-matcher-utils";
 
-const OFFSET_PATTERN = /^[+-]\d{2}:\d{2}$/;
+const OFFSET_PATTERN = new RegExp(`^${UTC_OFFSET}$`);
 const OFFSET_LIKE = /^(?:Z|[+-]\d{2}(?::?\d{2})?)$/i;
 
 /** Why `value` is not a valid ISO string of the given kinds, or undefined when it is. */

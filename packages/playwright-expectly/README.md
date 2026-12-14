@@ -201,6 +201,8 @@ export const expect = withReturn(baseExpect.extend(expectlyMatchers));
 
 Soft variants (`expectly.soft(callback).toPassAndReturn()`, `expectly.soft.pollAndReturn(callback)`) record the failure and let the test continue, resolving with `undefined` or the last polled value.
 
+The result type is narrowed by `toBeDefined()`, `toBeUndefined()`, `toBeNull()`, `toBeTruthy()` and `toBeFalsy()` and their `.not` forms: `await expectly.pollAndReturn(() => findUser()).toBeDefined()` is a `User`, not a `User | undefined`.
+
 [📖 Options, soft assertions, types and failure locations →](../../docs/RETURNING_VALUES.md)
 
 ## Available Matchers

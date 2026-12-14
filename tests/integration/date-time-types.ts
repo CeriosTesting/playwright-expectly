@@ -1,3 +1,15 @@
+import {
+	expectly,
+	isISODate,
+	isISODateTime,
+	isISOInstant,
+	isISOZonedDateTime,
+	parseISODate,
+	parseISODateTime,
+	parseISOInstant,
+	parseISOTime,
+	parseISOZonedDateTime,
+} from "@cerios/playwright-expectly";
 import type {
 	CalendarId,
 	DateInput,
@@ -14,18 +26,6 @@ import type {
 	ValidatedISODate,
 	ValidatedISODateTime,
 	ValidatedISOInstant,
-} from "@cerios/playwright-expectly";
-import {
-	expectly,
-	isISODate,
-	isISODateTime,
-	isISOInstant,
-	isISOZonedDateTime,
-	parseISODate,
-	parseISODateTime,
-	parseISOInstant,
-	parseISOTime,
-	parseISOZonedDateTime,
 } from "@cerios/playwright-expectly";
 /**
  * Compile-only checks for the ISO template literal types, branded types, parse functions and guards.

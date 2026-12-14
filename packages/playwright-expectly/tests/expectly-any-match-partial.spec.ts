@@ -365,7 +365,7 @@ test.describe("toEqualPartially", () => {
 
 		expect(error.message).toContain("partial match (exactLength)");
 		expect(error.message).toContain("Expected");
-		expect(error.message).toContain("Received partial");
+		expect(error.message).toContain("Received array at $ (3 items)");
 		expect(error.message).toContain("Call log:");
 		expect(error.message).toContain("Array length mismatch at $: expected 2, received 3.");
 		expect(error.message).not.toContain("First failing path:");

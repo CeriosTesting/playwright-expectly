@@ -1,7 +1,7 @@
 import { runPolledMatcher, withMatcherState } from "@cerios/playwright-expectly-core";
 import { PollOptions } from "@cerios/playwright-expectly-core";
-import type { BrowserContext, Cookie, Expect, ExpectMatcherState, Page } from "@playwright/test";
 import { expect as baseExpect } from "@playwright/test";
+import type { BrowserContext, Cookie, Expect, ExpectMatcherState, Page } from "@playwright/test";
 
 import { isEqual } from "../matchers/equality";
 import type { ExpectlyMatcherResult } from "../matchers/matcher-result";

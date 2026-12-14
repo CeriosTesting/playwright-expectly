@@ -75,21 +75,21 @@
 	"dependencies": {
 		"@cerios/playwright-expectly-core": "^1.1.1",
 		"@jest/expect-utils": "^30.5.2",
-		"temporal-polyfill": "^1.0.6"
+		"temporal-polyfill": "^1.0.9"
 	},
 	"devDependencies": {
-		"@arethetypeswrong/cli": "^0.18.5",
-		"@changesets/cli": "^3.0.3",
+		"@arethetypeswrong/cli": "^0.18.6",
+		"@changesets/cli": "^3.2.0",
 		"@js-temporal/polyfill": "^0.5.1",
-		"@playwright/test": "^1.64.1",
-		"@types/node": "^26.6.5",
+		"@playwright/test": "^1.66.0",
+		"@types/node": "^26.6.12",
 		"husky": "^9.1.7",
-		"lint-staged": "^17.6.0",
+		"lint-staged": "^17.7.0",
 		"npm-check-updates": "^23.1.1",
-		"oxfmt": "^0.74.0",
-		"oxlint": "^1.89.0",
-		"oxlint-tsgolint": "^7.0.2005",
-		"tsdown": "^0.23.1",
+		"oxfmt": "^0.83.0",
+		"oxlint": "^1.98.0",
+		"oxlint-tsgolint": "^7.0.2009",
+		"tsdown": "^0.23.10",
 		"typescript": "^7.0.2"
 	},
 	"peerDependencies": {

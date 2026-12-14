@@ -1,9 +1,9 @@
 import { locatorNotFoundMessage, pollLocators, withMatcherState } from "@cerios/playwright-expectly-core";
 import { PollOptions } from "@cerios/playwright-expectly-core";
-import type { Expect } from "@playwright/test";
 import { expect as baseExpect, Locator } from "@playwright/test";
+import type { Expect } from "@playwright/test";
 
-import { type FuzzyOptions, fuzzyScore, validateThreshold } from "./fuzzy-score";
+import { type FuzzyOptions, fuzzyScore, validateExpected, validateThreshold } from "./fuzzy-score";
 
 /**
  * Expectly Custom matcher for fuzzy locator text validation.
@@ -14,6 +14,7 @@ export const expectlyFuzzyLocatorMatchers = withMatcherState({
 		let score: number = 0;
 
 		validateThreshold(assertionName, threshold);
+		validateExpected(assertionName, expected);
 
 		const { pass, snapshot } = await pollLocators(
 			this,

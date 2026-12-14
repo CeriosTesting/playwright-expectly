@@ -1,5 +1,5 @@
-import type { Expect } from "@playwright/test";
 import { expect as baseExpect, test } from "@playwright/test";
+import type { Expect } from "@playwright/test";
 
 import { expectlyFuzzyMatchers } from "../src/expectly-fuzzy";
 

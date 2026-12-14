@@ -156,7 +156,7 @@ Parse functions, guards, `toBeValidISODate()` and `toBeValidISODateTime()` all s
 3. otherwise the explicit offset of an ISO string (`Z` means UTC);
 4. otherwise the machine's time zone, used for `Date` and `Temporal.Instant` (as `Date` getters do).
 
-Values that carry different zones, or (without zones) different offsets, throw instead of letting the argument order decide: pass `{ timeZone }` to choose one. Chronology matchers compare instants and need no zone. A `timeZone` option that cannot apply (all values local) throws rather than being ignored. An invalid zone name throws too, even when every value is an absolute timestamp.
+Values that carry different zones, or (without zones) different offsets, throw instead of letting the argument order decide: pass `{ timeZone }` to choose one. Chronology matchers compare instants and need no zone. A `timeZone` option that cannot apply (all values local) throws rather than being ignored; only the relative matchers (`toBeToday`, `toBeThisWeek` and the like) use it with local values, to decide which day it is now. An invalid zone name throws too, even when every value is an absolute timestamp.
 
 For `toBeToday`, `toBeYesterday` and `toBeTomorrow`, a local value is compared with today in the zone that `now` spells out, so `{ now: "2026-10-26T00:30:00+01:00[Europe/Amsterdam]" }` means 26 October. Their failure messages always name the zone used.
 
@@ -437,7 +437,7 @@ expectly({ days: 31 }).toBeDurationBetween({ months: 1 }, { days: 31 }, { relati
 | `toBeSameHour/Minute/Second()`, start/end of day with a date or time | Throws: no time of day or no date |
 | `toHaveOffset()` on `Date`, `Instant` or local values                | Throws: offset unknown            |
 | `toHaveTimeZone()` on non-zoned values, or with an offset            | Throws                            |
-| `timeZone` option with only local values (time-of-day matchers)      | Throws: has no effect             |
+| `timeZone` option with only local values (except relative matchers)  | Throws: has no effect             |
 | Years, months or weeks in elapsed-time matchers                      | Throws: variable length           |
 | Years, months or weeks in duration matchers without `relativeTo`     | Throws                            |
 | Hours or smaller units added to calendar dates                       | Throws                            |

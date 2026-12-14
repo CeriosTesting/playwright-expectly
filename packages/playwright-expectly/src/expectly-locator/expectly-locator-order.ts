@@ -1,7 +1,7 @@
 import { assertLocators, runPolledMatcher, withMatcherState } from "@cerios/playwright-expectly-core";
 import { PollOptions } from "@cerios/playwright-expectly-core";
-import type { Expect, ExpectMatcherState } from "@playwright/test";
 import { expect as baseExpect, Locator } from "@playwright/test";
+import type { Expect, ExpectMatcherState } from "@playwright/test";
 
 import type { StringOrderOptions } from "../matchers/common-utils";
 import type { ExpectlyMatcherResult } from "../matchers/matcher-result";
@@ -31,7 +31,8 @@ type OrderSnapshot = {
 };
 
 function stringCompare(options: TextOrderOptions | undefined): (left: string, right: string) => number {
-	if (options?.numeric !== undefined || options?.locale !== undefined || options?.ignoreCase) {
+	// `numeric: false` is the default, so it alone keeps the code-unit order.
+	if (options?.numeric || options?.locale !== undefined || options?.ignoreCase) {
 		return new Intl.Collator(options.locale, {
 			numeric: options.numeric ?? false,
 			sensitivity: options.ignoreCase ? "accent" : "variant",
@@ -82,6 +83,7 @@ async function textOrderMatcher(
 			snapshot = { texts, values, violation: findViolation(values, order, options) };
 			return snapshot.violation === -1;
 		},
+		{ target: locator.page() },
 	);
 
 	const strictness = options?.strict ? "strictly " : "";

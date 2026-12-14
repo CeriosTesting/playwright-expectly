@@ -36,7 +36,7 @@ await expect
 
 - `timeout` defaults to `expect.timeout` from the Playwright config, and `intervals` sets custom polling intervals
 - `.not` retries until the cookie or item is gone (or no longer has the given value), so it can follow a logout click directly
-- Storage reads interrupted by a navigation are retried. Other errors, such as a closed page, are thrown at once
+- Storage reads interrupted by a navigation are retried. Other errors are thrown at once. When the page closes while polling, the matcher fails with the last value it read and a note that polling stopped because the page was closed
 
 ## toHaveCookie()
 

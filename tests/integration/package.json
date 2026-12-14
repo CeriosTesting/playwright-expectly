@@ -10,8 +10,8 @@
 	"devDependencies": {
 		"@cerios/playwright-expectly": "*",
 		"@cerios/playwright-expectly-fuzzy": "*",
-		"@playwright/test": "^1.60.0",
-		"@types/node": "^25.5.0",
-		"typescript": "^6.0.3"
+		"@playwright/test": "^1.66.0",
+		"@types/node": "^26.6.12",
+		"typescript": "^7.0.2"
 	}
 }

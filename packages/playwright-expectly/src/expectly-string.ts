@@ -1,13 +1,13 @@
 import { withMatcherState } from "@cerios/playwright-expectly-core";
-import type { Expect, ExpectMatcherState } from "@playwright/test";
 import { expect as baseExpect } from "@playwright/test";
+import type { Expect, ExpectMatcherState } from "@playwright/test";
 
-import { assertReceivedType } from "./matchers/common-utils";
+import { assertExpectedString, assertReceivedType } from "./matchers/common-utils";
 import { isEqual } from "./matchers/equality";
 import type { ExpectlyMatcherResult } from "./matchers/matcher-result";
-import type { UrlValidationOptions, UUIDVersion } from "./matchers/text-validation-utils";
 import { matchesPattern } from "./matchers/text-validation-utils";
 import {
+	assertUUIDVersion,
 	getUUIDFormatDescription,
 	isAlphanumeric,
 	isNumericString,
@@ -15,6 +15,7 @@ import {
 	isValidUrl,
 	isValidUUID,
 } from "./matchers/text-validation-utils";
+import type { UrlValidationOptions, UUIDVersion } from "./matchers/text-validation-utils";
 
 /**
  * Expectly Custom matchers for string validations.
@@ -23,6 +24,7 @@ export const expectlyStringMatchers = withMatcherState({
 	toStartWith(matcher: string, expected: string) {
 		const assertionName = "toStartWith";
 		assertReceivedType(assertionName, matcher, "string");
+		assertExpectedString(assertionName, expected);
 		const actual = matcher;
 		const pass = matcher.startsWith(expected);
 
@@ -66,6 +68,7 @@ export const expectlyStringMatchers = withMatcherState({
 	toEndWith(matcher: string, expected: string) {
 		const assertionName = "toEndWith";
 		assertReceivedType(assertionName, matcher, "string");
+		assertExpectedString(assertionName, expected);
 		const actual = matcher;
 		const pass = matcher.endsWith(expected);
 
@@ -295,6 +298,7 @@ export const expectlyStringMatchers = withMatcherState({
 	toBeUUID(matcher: string, version?: UUIDVersion) {
 		const assertionName = "toBeUUID";
 		assertReceivedType(assertionName, matcher, "string");
+		assertUUIDVersion(assertionName, version);
 		const actual = matcher;
 		const pass = isValidUUID(matcher, version);
 
@@ -337,6 +341,7 @@ export const expectlyStringMatchers = withMatcherState({
 	toEqualCaseInsensitive(matcher: string, expected: string) {
 		const assertionName = "toEqualCaseInsensitive";
 		assertReceivedType(assertionName, matcher, "string");
+		assertExpectedString(assertionName, expected);
 		// Locale-independent comparison of case-folded text ("Straße" equals "STRASSE").
 		const fold = (text: string): string => text.normalize("NFC").toUpperCase().toLowerCase();
 		const pass = fold(matcher) === fold(expected);
@@ -345,6 +350,7 @@ export const expectlyStringMatchers = withMatcherState({
 	toEqualIgnoringWhitespace(matcher: string, expected: string) {
 		const assertionName = "toEqualIgnoringWhitespace";
 		assertReceivedType(assertionName, matcher, "string");
+		assertExpectedString(assertionName, expected);
 		const strip = (text: string): string => text.replace(/\s+/g, "");
 		const pass = strip(matcher) === strip(expected);
 		return stringEqualityResult(this, assertionName, "equal (ignoring all whitespace)", pass, matcher, expected);

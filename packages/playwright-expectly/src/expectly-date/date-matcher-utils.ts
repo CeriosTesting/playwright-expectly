@@ -1,7 +1,7 @@
 import type { ExpectMatcherState } from "@playwright/test";
 
-import type { NormalizedDateTime } from "../date-time/inputs";
 import { normalize } from "../date-time/inputs";
+import type { NormalizedDateTime } from "../date-time/inputs";
 
 import type { DateMatcherResult } from "./date-matcher-result";
 

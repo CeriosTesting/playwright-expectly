@@ -1,6 +1,5 @@
 import { withMatcherState } from "@cerios/playwright-expectly-core";
 
-import type { Point } from "../date-time/compare";
 import {
 	alignPoints,
 	assertRangeOrder,
@@ -9,9 +8,10 @@ import {
 	pointDifference,
 	rangeEnd,
 } from "../date-time/compare";
+import type { Point } from "../date-time/compare";
 import { elapsedLimit, formatElapsed } from "../date-time/durations";
-import type { AbsoluteDateTime } from "../date-time/inputs";
 import { normalize, normalizeAs } from "../date-time/inputs";
+import type { AbsoluteDateTime } from "../date-time/inputs";
 import type {
 	DateInput,
 	DurationInput,
@@ -186,10 +186,11 @@ export const expectlyDateChronologyMatchers = withMatcherState({
 			["actual date", "start date", "end date"],
 			options?.timeZone,
 		);
-		assertRangeOrder(start, end);
+		const range = rangeEnd(end, endValue);
+		assertRangeOrder(start, range);
 		return dateMatcherResult(this, {
 			name: "toBeBetween",
-			pass: isInRange(received, start, rangeEnd(end, endValue)),
+			pass: isInRange(received, start, range),
 			expectation: "be between (inclusive)",
 			lines: () => [
 				["Start", start.display, "expected"],

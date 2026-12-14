@@ -1,8 +1,10 @@
-import type { AbsoluteDateTime, NormalizedDateTime } from "./inputs";
 import { KIND_NAMES, isAbsolute, normalize } from "./inputs";
-import type { Instant, PlainDate, PlainDateTime, PlainTime, ZonedDateTime } from "./temporal";
+import type { AbsoluteDateTime, NormalizedDateTime } from "./inputs";
 import { ISO_CALENDAR, getTemporal, validateCalendar } from "./temporal";
+import type { Instant, PlainDate, PlainDateTime, PlainTime, ZonedDateTime } from "./temporal";
 import type { InstantInput } from "./types";
+
+const OFFSET_TIME_ZONE = /^[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?$/;
 
 /** The machine's time zone, which `Date` getters use. */
 function systemTimeZone(): string {
@@ -13,7 +15,10 @@ function systemTimeZone(): string {
 export function validateTimeZone(timeZone: unknown, label = "time zone"): string {
 	if (typeof timeZone !== "string")
 		throw new TypeError(`Invalid ${label}: expected a string, received ${typeof timeZone}`);
+	// Temporal wraps out-of-range offsets (`+05:99` becomes `+06:39`) instead of rejecting them.
+	const outOfRangeOffset = /^[+-]/.test(timeZone) && !OFFSET_TIME_ZONE.test(timeZone);
 	try {
+		if (outOfRangeOffset) throw new RangeError(timeZone);
 		return getTemporal().Instant.fromEpochNanoseconds(0n).toZonedDateTimeISO(timeZone).timeZoneId;
 	} catch {
 		throw new TypeError(`Invalid ${label}: ${JSON.stringify(timeZone)} is not a known IANA time zone or ±HH:mm offset`);

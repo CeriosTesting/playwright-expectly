@@ -13,14 +13,14 @@ test.describe("locator polling - missing elements", () => {
 	// Playwright's own locator assertions fail both forms with "element(s) not found", e.g.
 	// `expect(absent).not.toHaveAttribute("href", "/x")`.
 	const missingElementCases: Array<[string, (absent: Locator) => Promise<unknown>]> = [
-		["not.toHaveHref", (absent) => expectlyLocator(absent).not.toHaveHref("/x")],
-		["not.toHaveDataAttribute", (absent) => expectlyLocator(absent).not.toHaveDataAttribute("role")],
-		["not.toBeRequired", (absent) => expectlyLocator(absent).not.toBeRequired()],
-		["not.toStartWith", (absent) => expectlyLocator(absent).not.toStartWith("a")],
-		["not.toBeUUID", (absent) => expectlyLocator(absent).not.toBeUUID()],
-		["not.toHaveDirectText", (absent) => expectlyLocator(absent).not.toHaveDirectText("a")],
-		["toHaveHref", (absent) => expectlyLocator(absent).toHaveHref("/x")],
-		["toBeValidEmail", (absent) => expectlyLocator(absent).toBeValidEmail()],
+		["not.toHaveHref", (absent): Promise<void> => expectlyLocator(absent).not.toHaveHref("/x")],
+		["not.toHaveDataAttribute", (absent): Promise<void> => expectlyLocator(absent).not.toHaveDataAttribute("role")],
+		["not.toBeRequired", (absent): Promise<void> => expectlyLocator(absent).not.toBeRequired()],
+		["not.toStartWith", (absent): Promise<void> => expectlyLocator(absent).not.toStartWith("a")],
+		["not.toBeUUID", (absent): Promise<void> => expectlyLocator(absent).not.toBeUUID()],
+		["not.toHaveDirectText", (absent): Promise<void> => expectlyLocator(absent).not.toHaveDirectText("a")],
+		["toHaveHref", (absent): Promise<void> => expectlyLocator(absent).toHaveHref("/x")],
+		["toBeValidEmail", (absent): Promise<void> => expectlyLocator(absent).toBeValidEmail()],
 	];
 
 	for (const [name, assertion] of missingElementCases) {
@@ -200,6 +200,32 @@ test.describe("locator polling - page closed while polling", () => {
 		// Reporters such as Allure show this error on its own, so it says why polling stopped early.
 		expect(error.message).toMatch(/Polling stopped after \d+ms of 10000ms: the page was closed\./);
 	});
+});
+
+test.describe("count, order and visible-count matchers - page closed while polling", () => {
+	const cases: Array<[string, (items: Locator) => Promise<unknown>]> = [
+		[
+			"toHaveCountGreaterThan",
+			(items): Promise<void> => expectlyLocator(items).toHaveCountGreaterThan(5, { timeout: 10000 }),
+		],
+		[
+			"toHaveTextsInAscendingOrder",
+			(items): Promise<void> => expectlyLocator(items).toHaveTextsInAscendingOrder({ timeout: 10000 }),
+		],
+		["toHaveCountVisible", (items): Promise<void> => expectlyLocator(items).toHaveCountVisible(5, { timeout: 10000 })],
+	];
+
+	for (const [name, assertion] of cases) {
+		test(`${name} fails with the polling note instead of a raw page error`, async ({ page }) => {
+			await page.setContent("<ul><li>b</li><li>a</li></ul>");
+			const rejected = getRejectedError(assertion(page.locator("li")));
+			await page.waitForTimeout(300);
+			await page.close();
+			const error = await rejected;
+			expect(error.message).not.toMatch(/Target page, context or browser has been closed/);
+			expect(error.message).toMatch(/Polling stopped after \d+ms of 10000ms: the page was closed\./);
+		});
+	}
 });
 
 test.describe("toBeStable - page closed while polling", () => {

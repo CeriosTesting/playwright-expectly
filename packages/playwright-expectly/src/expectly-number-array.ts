@@ -1,8 +1,7 @@
 import { withMatcherState } from "@cerios/playwright-expectly-core";
-import type { Expect } from "@playwright/test";
 import { expect as baseExpect } from "@playwright/test";
+import type { Expect } from "@playwright/test";
 
-import type { NumericToleranceOptions } from "./matchers/common-utils";
 import {
 	assertReceivedType,
 	checkMonotonic,
@@ -15,6 +14,7 @@ import {
 	getMinMax,
 	sortedExpected,
 } from "./matchers/common-utils";
+import type { NumericToleranceOptions } from "./matchers/common-utils";
 import { isEqual } from "./matchers/equality";
 
 /**

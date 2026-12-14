@@ -1,5 +1,5 @@
-import type { ISOKind } from "./iso";
 import { parseISOValue, tryParseISO } from "./iso";
+import type { ISOKind } from "./iso";
 import type {
 	ISODateString,
 	ISODateTimeString,

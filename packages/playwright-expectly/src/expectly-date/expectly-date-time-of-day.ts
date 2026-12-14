@@ -1,9 +1,9 @@
 import { withMatcherState } from "@cerios/playwright-expectly-core";
 
-import type { NormalizedDateTime } from "../date-time/inputs";
 import { isAbsolute, normalizeAs } from "../date-time/inputs";
-import type { PlainDateTime, PlainTime, ZonedDateTime } from "../date-time/temporal";
+import type { NormalizedDateTime } from "../date-time/inputs";
 import { getTemporal } from "../date-time/temporal";
+import type { PlainDateTime, PlainTime, ZonedDateTime } from "../date-time/temporal";
 import type {
 	DateTimeInput,
 	EndOfDayOptions,
@@ -154,7 +154,9 @@ export const expectlyDateTimeOfDayMatchers = withMatcherState({
 		rejectTimeZoneWithoutAbsolute(options?.timeZone, [received]);
 		const zone = resolveTimeZone(options?.timeZone, received);
 		const round = { smallestUnit, roundingMode: "trunc" } as const;
-		const value = received.kind === "time" ? received.value : onClock(received, zone).value;
+		const clock = received.kind === "time" ? received.value : onClock(received, zone).value;
+		// Round the wall-clock reading: a zoned floor inside a DST gap would be moved forward to the value again.
+		const value = "timeZoneId" in clock ? clock.toPlainDateTime() : clock;
 		const truncated = value.round(round);
 		// Same kind and zone, and Temporal serializes every non-zero digit: equal strings mean equal values.
 		return dateMatcherResult(this, {

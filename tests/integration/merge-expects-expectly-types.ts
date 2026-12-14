@@ -1,5 +1,5 @@
 import { expectly, withReturn } from "@cerios/playwright-expectly";
-import type { WithReturn } from "@cerios/playwright-expectly";
+import type { PartialExpectation, WithReturn } from "@cerios/playwright-expectly";
 import { expectlyFuzzy } from "@cerios/playwright-expectly-fuzzy";
 import { expect as baseExpect, mergeExpects } from "@playwright/test";
 
@@ -45,4 +45,45 @@ function checkMergedSoftDoesNotNarrow(name: string | undefined): string {
 	return name;
 }
 
-void [checkMergedNarrowing, checkMergedSoftDoesNotNarrow];
+// `toEqualPartially` types its expected value as a partial of the received value, so that an editor can
+// suggest the keys. That is a suggestion only: every other expected value must keep compiling.
+type PartialUser = { id: number; name: string; address: { city: string; zip: string }; tags: string[] };
+
+function checkPartialExpectationTypes(user: PartialUser, userList: PartialUser[], untyped: unknown): void {
+	expect(user).toEqualPartially({ name: "Alice", address: { city: "Utrecht" } });
+	expect(userList).toEqualPartially([{ id: 1, tags: ["a"] }]);
+	expect(user).not.toEqualPartially({ name: "Bob" }, { arrayMode: "exactOrder" });
+
+	// Asymmetric matchers, other shapes, other types, null and undefined stay accepted.
+	expect(user).toEqualPartially({ id: baseExpect.any(Number), address: baseExpect.objectContaining({ zip: "1" }) });
+	expect(user).toEqualPartially({ unknownKey: 1 });
+	expect(user).toEqualPartially({ id: "1" });
+	expect(user).toEqualPartially("text");
+	expect(user).toEqualPartially(null);
+	expect(user).toEqualPartially(undefined);
+	expect(userList).toEqualPartially({ length: 1 });
+	expect(untyped).toEqualPartially({ anything: [1, "two"] });
+	expect(JSON.parse("{}")).toEqualPartially({ anything: 1 });
+	// An expected value typed unknown, any or as a type parameter is accepted as well.
+	expect(user).toEqualPartially(untyped);
+	expect(user).toEqualPartially(JSON.parse("{}"));
+	const checkGeneric = <TExpected>(expected: TExpected): void => expect(user).toEqualPartially(expected);
+	checkGeneric({ id: 1 });
+	// @ts-expect-error - Options keep their own type.
+	expect(user).toEqualPartially({ name: "Alice" }, { arrayMode: "sorted" });
+
+	// The exported type is the strict shape: use it to declare an expected value with checked keys.
+	const expectedUsers: PartialExpectation<PartialUser[]> = [{ address: { zip: "1234" } }, { tags: [] }];
+	const expectedReadonly: PartialExpectation<readonly PartialUser[]> = expectedUsers;
+	// @ts-expect-error - A value of the wrong type is rejected by the strict shape.
+	const wrongValue: PartialExpectation<PartialUser> = { id: "1" };
+	// @ts-expect-error - So is a key that the received type does not have.
+	const wrongKey: PartialExpectation<PartialUser> = { nickname: "Al" };
+	// Dates and other leaf values are kept whole.
+	const expectedEvent: PartialExpectation<{ at: Date; pattern: RegExp; count: bigint }> = { at: new Date(0) };
+
+	expect(userList).toEqualPartially(expectedUsers);
+	void [expectedReadonly, wrongValue, wrongKey, expectedEvent];
+}
+
+void [checkMergedNarrowing, checkMergedSoftDoesNotNarrow, checkPartialExpectationTypes];

@@ -1,7 +1,7 @@
 import { assertLocators, runPolledMatcher, withMatcherState } from "@cerios/playwright-expectly-core";
 import { PollOptions } from "@cerios/playwright-expectly-core";
-import type { Expect, ExpectMatcherState } from "@playwright/test";
 import { expect as baseExpect, Locator } from "@playwright/test";
+import type { Expect, ExpectMatcherState } from "@playwright/test";
 
 import type { ExpectlyMatcherResult } from "../matchers/matcher-result";
 
@@ -50,6 +50,7 @@ async function countMatcher(
 			actualCount = await countElements(locator, visible);
 			return rule.holds(actualCount);
 		},
+		{ target: locator.page() },
 	);
 
 	const elements = visible ? "visible elements" : "elements";

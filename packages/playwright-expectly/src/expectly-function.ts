@@ -1,19 +1,12 @@
 import { withMatcherState } from "@cerios/playwright-expectly-core";
-import type { Expect, ExpectMatcherState } from "@playwright/test";
 import { expect as baseExpect } from "@playwright/test";
+import type { Expect, ExpectMatcherState } from "@playwright/test";
 
+import { isPromiseLike } from "./matchers/common-utils";
 import type { ExpectlyMatcherResult } from "./matchers/matcher-result";
 import { matchesPattern } from "./matchers/text-validation-utils";
 
 type Settled = { status: "fulfilled"; value: unknown } | { status: "rejected"; reason: unknown };
-
-function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
-	return (
-		(typeof value === "object" || typeof value === "function") &&
-		value !== null &&
-		typeof (value as PromiseLike<unknown>).then === "function"
-	);
-}
 
 /** Accepts a promise or a function returning one, so `expect(() => api.call())` defers the call. */
 async function settle(assertionName: string, received: unknown): Promise<Settled> {
@@ -56,7 +49,7 @@ function thrownResult(
 	const pass = typeMatches && messageMatches;
 
 	return {
-		message: () => {
+		message: (): string => {
 			const hint = state.utils.matcherHint(
 				assertionName,
 				undefined,

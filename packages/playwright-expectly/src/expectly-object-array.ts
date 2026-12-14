@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { withMatcherState } from "@cerios/playwright-expectly-core";
-import type { Expect } from "@playwright/test";
 import { expect as baseExpect } from "@playwright/test";
+import type { Expect } from "@playwright/test";
 
 import { assertReceivedType } from "./matchers/common-utils";
 
@@ -146,10 +146,8 @@ function validateSortOrder(
 	propertyName: string,
 	order: "ascending" | "descending",
 ): SortOrderValidation {
-	// Empty or single element arrays are always sorted
-	if (arr.length <= 1) {
-		return { isValid: true, errorMessage: "" };
-	}
+	// A single element is always in order, but its property is still checked, so a misspelled name fails.
+	if (arr.length === 1) return validateSingleItem(arr[0], propertyName);
 
 	for (let i = 0; i < arr.length - 1; i++) {
 		const currentObj = arr[i];
@@ -222,6 +220,21 @@ function validateSortOrder(
 		}
 	}
 
+	return { isValid: true, errorMessage: "" };
+}
+
+function validateSingleItem(item: object, propertyName: string): SortOrderValidation {
+	if (!hasProperty(item, propertyName)) {
+		return { isValid: false, errorMessage: `Property "${propertyName}" not found on object at index 0` };
+	}
+	const value: unknown = Reflect.get(item, propertyName);
+	if (value === null || value === undefined) {
+		return {
+			isValid: false,
+			errorMessage: `Property "${propertyName}" is ${value === null ? "null" : "undefined"} at index 0`,
+		};
+	}
+	assertOrderable(value, propertyName, 0);
 	return { isValid: true, errorMessage: "" };
 }
 
