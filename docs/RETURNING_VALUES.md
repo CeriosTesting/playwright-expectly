@@ -28,7 +28,7 @@ const order = await expectly
 // `order` is the value that matched.
 ```
 
-`fetchOrder()` is your own application helper. The second argument takes the same options as `expect.poll()`: `message`, `timeout` and `intervals`.
+`fetchOrder()` is your own application helper. The first argument must be a function: write `pollAndReturn(() => page.url())`, not `pollAndReturn(page.url())`. The second argument takes the same options as `expect.poll()`: `message`, `timeout` and `intervals`.
 
 Any matcher on the expect instance works after `pollAndReturn()`, including Expectly matchers, your own registered matchers and `.not`:
 
@@ -38,6 +38,18 @@ const status = await expectly.pollAndReturn(() => fetchStatus()).not.toBe("PENDI
 ```
 
 A `pollAndReturn()` assertion object can be reused or invoked concurrently; each matcher invocation captures its own successful value.
+
+### Narrowed results
+
+The result has the type of the polled value. Five matchers prove more than that, and their result type says so: `toBeDefined()`, `toBeUndefined()`, `toBeNull()`, `toBeTruthy()` and `toBeFalsy()`, and their `.not` forms.
+
+```typescript
+const user = await expectly.pollAndReturn(() => findUser(id)).toBeDefined(); // User, not User | undefined
+const token = await expectly.pollAndReturn(() => readToken()).not.toBeNull(); // string, not string | null
+const order = await expectly.pollAndReturn(() => findOrder()).toBeTruthy(); // Order
+```
+
+These are the matchers of the [type-narrowing assertions](../packages/playwright-expectly/README.md#type-narrowing-assertions), and they narrow in the same way. Soft polls don't narrow, because they also resolve after a failure.
 
 ## toPassAndReturn()
 
@@ -95,7 +107,13 @@ Regular assertions keep their configured behavior.
 
 ## Failure locations
 
-Return-aware assertions appear as boxed Playwright steps. The assertion step and the reported failure point to the line where your test invokes the matcher, including detached matcher calls. Native retry steps stay nested underneath for diagnostics and may show internal implementation locations when expanded. Caught errors also point to the invocation and keep their original message, matcher details and cause.
+Return-aware assertions are reported exactly like Playwright's own `expect.poll()` and `toPass()`:
+
+- **Steps** have Playwright's titles, including a custom message, `.not` and `soft`, and are located at the line where your test invokes the matcher. That also holds for the nested retry steps and for detached matcher calls.
+- **A failed assertion** points to that line and keeps Playwright's message, matcher details and cause.
+- **An error that your callback throws** keeps its own stack, so the report shows the line that threw and not only the line of the assertion.
+
+Expectly needs the location of the Playwright package for this. If it can't find the package (for example when the test code is bundled into one file), a boxed step named `expect.pollAndReturn.<matcher>` or `expect.toPassAndReturn` marks the line of the call instead, and errors point to that line.
 
 ## Types
 
@@ -107,6 +125,8 @@ Soft return types are `T | undefined`. TypeScript can only track this when the s
 | `withReturn(expect).configure({ soft: true })` | soft    | `T \| undefined`  |
 | `withReturn(expect.configure({ soft: true }))` | soft    | `T` (not tracked) |
 | `expectly` / `withReturn(expect)`              | throws  | `T`               |
+
+Narrowing follows the same rule. On the expression in the third row TypeScript can't see the soft flag, so a narrowed poll result and a type-narrowing assertion narrow there, although a failure doesn't stop the test. Set the soft flag on the wrapped instance.
 
 Exported types: `ExpectWithReturn`, `PollAndReturnMatchers`, `PollAndReturnOptions`, `ToPassAndReturnMatchers`, `ToPassAndReturnOptions`.
 

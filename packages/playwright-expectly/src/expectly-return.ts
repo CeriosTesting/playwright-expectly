@@ -25,14 +25,47 @@ type ConfiguredSoft<TConfig, TSoft extends boolean> = TConfig extends { soft: tr
 			? boolean
 			: TSoft;
 
+/**
+ * A matcher signature with another result. Overloads are kept, up to three: that covers Playwright's own
+ * matchers, such as `toMatchSnapshot(name)` and `toMatchSnapshot(options)`.
+ */
+type WithResult<TMatcher, TResult> = TMatcher extends {
+	(...args: infer TFirst): unknown;
+	(...args: infer TSecond): unknown;
+	(...args: infer TThird): unknown;
+}
+	? { (...args: TFirst): TResult; (...args: TSecond): TResult; (...args: TThird): TResult }
+	: never;
+
+/**
+ * The type of a polled value once the named matcher has passed. The five matchers that the type-narrowing
+ * assertions cover narrow here too: after `.toBeDefined()` the value is not `undefined`.
+ */
+type PassingValue<TName, TValue, TNegated extends boolean> = TName extends "toBeDefined" | "toBeUndefined"
+	? TNegated extends (TName extends "toBeDefined" ? false : true)
+		? Exclude<TValue, undefined>
+		: TValue & undefined
+	: TName extends "toBeNull"
+		? TNegated extends true
+			? Exclude<TValue, null>
+			: TValue & null
+		: TName extends "toBeTruthy" | "toBeFalsy"
+			? TNegated extends (TName extends "toBeTruthy" ? false : true)
+				? Exclude<TValue, Falsy>
+				: FalsyPart<TValue>
+			: TValue;
+
+/** Only an assertion that is certain to throw on failure may narrow; a soft one resolves with what it has. */
+type PolledResult<TName, TValue, TSoft extends boolean, TNegated extends boolean> = [TSoft] extends [false]
+	? PassingValue<TName, TValue, TNegated>
+	: ReturnResult<TValue, TSoft>;
+
 /** Replace each poll matcher's void result with the last successfully polled value. */
-type ReturnValueMatchers<TMatchers, TValue, TRegisteredMatchers = {}, TResult = TValue> = {
+type ReturnValueMatchers<TMatchers, TValue, TRegisteredMatchers, TSoft extends boolean, TNegated extends boolean> = {
 	[K in keyof TMatchers]: K extends "not"
-		? ReturnValueMatchers<TMatchers[K], TValue, TRegisteredMatchers, TResult>
-		: TMatchers[K] extends (...args: infer TArgs) => unknown
-			? (...args: TArgs) => Promise<TResult>
-			: never;
-} & CustomPollMatchers<TRegisteredMatchers, TValue, TResult>;
+		? ReturnValueMatchers<TMatchers[K], TValue, TRegisteredMatchers, TSoft, TNegated extends true ? false : true>
+		: WithResult<TMatchers[K], Promise<PolledResult<K, TValue, TSoft, TNegated>>>;
+} & CustomPollMatchers<TRegisteredMatchers, TValue, ReturnResult<TValue, TSoft>>;
 
 type CustomPollMatchers<TMatchers, TValue, TResult = TValue> = {
 	[
@@ -51,12 +84,17 @@ type CustomPollMatchers<TMatchers, TValue, TResult = TValue> = {
 /**
  * Preserves native and registered matcher arguments, return values, and `.not` chaining.
  * Soft matchers resolve with the last polled value, or `undefined` if none was produced.
+ *
+ * `toBeDefined()`, `toBeUndefined()`, `toBeNull()`, `toBeTruthy()` and `toBeFalsy()` (and their `.not`
+ * forms) resolve with the narrowed type: `pollAndReturn(findUser).toBeDefined()` is a `User`, not a
+ * `User | undefined`. Soft matchers do not narrow, because they also resolve after a failure.
  */
 export type PollAndReturnMatchers<T, TMatchers = {}, TSoft extends boolean = false> = ReturnValueMatchers<
 	ReturnType<typeof baseExpect.poll<T>>,
 	Awaited<T>,
 	TMatchers,
-	ReturnResult<Awaited<T>, TSoft>
+	TSoft,
+	false
 >;
 
 /**
@@ -302,11 +340,25 @@ function assertionCallSite(boundary: (...args: never[]) => unknown): {
 	const error = new Error();
 	Error.captureStackTrace(error, boundary);
 	const stack = error.stack?.split("\n").slice(1).join("\n") ?? "";
-	const frame = stack.split("\n")[0];
-	const match = frame?.match(/^\s*at (?:.* \()?(.+):(\d+):(\d+)\)?$/);
-	if (!match) return { stack };
+	const location = parseFrameLocation(stack.split("\n")[0] ?? "");
+	return location ? { stack, location } : { stack };
+}
+
+/**
+ * Reads `file:line:column` from a V8 stack frame: `at name (file:1:2)` or `at file:1:2`.
+ * A path may contain " (" itself, as in `C:\\Projects (old)\\tests`, so a frame that ends with ")" is
+ * split at its first " (", and any other frame is a bare location.
+ * Exported for this package's tests.
+ *
+ * @internal
+ */
+export function parseFrameLocation(frame: string): { file: string; line: number; column: number } | undefined {
+	const match = frame.endsWith(")")
+		? /^\s*at .*? \((.+):(\d+):(\d+)\)$/.exec(frame)
+		: /^\s*at (?:async )?(.+):(\d+):(\d+)$/.exec(frame);
+	if (!match) return undefined;
 	const file = match[1].startsWith("file://") ? fileURLToPath(match[1]) : match[1];
-	return { stack, location: { file, line: Number(match[2]), column: Number(match[3]) } };
+	return { file, line: Number(match[2]), column: Number(match[3]) };
 }
 
 function isRunningTest(): boolean {
@@ -354,35 +406,86 @@ function playwrightPackageRoot(): string | undefined {
 	}
 }
 
-let matcherForwarder: MatcherForwarder | null | undefined;
+type PollForwarder = (
+	expect: unknown,
+	callback: () => unknown,
+	options: PollAndReturnOptions,
+	name: string,
+	negated: boolean,
+	...args: unknown[]
+) => Promise<unknown>;
+type PassForwarder = (
+	expect: unknown,
+	thisArg: unknown,
+	callback: () => unknown,
+	expectArgs: unknown[],
+	options?: ToPassAndReturnOptions,
+) => Promise<unknown>;
+type Forwarders = { typed: MatcherForwarder; poll: PollForwarder; pass: PassForwarder };
+
+let forwarders: Forwarders | null | undefined;
 
 /**
  * Playwright reports a matcher at the first stack frame outside its own package, which
  * is the user's line when a test calls a matcher directly. A forwarding function of ours
- * would be that frame instead. So the forwarder is compiled with a file name inside the
- * Playwright package, and Playwright skips its frame like its own: steps, errors and soft
- * errors point at the test's line, exactly as for a native matcher.
+ * would be that frame instead. So the forwarders are compiled with a file name inside the
+ * Playwright package, and Playwright skips their frames like its own: steps, errors and soft
+ * errors point at the test's line, exactly as for a native matcher. An error that the user's
+ * own callback throws keeps its stack, so it still shows where the callback failed.
  */
-function getMatcherForwarder(): MatcherForwarder | null {
-	if (matcherForwarder !== undefined) return matcherForwarder;
-	const root = playwrightPackageRoot();
-	matcherForwarder = root
-		? (compileFunction(
-				"const matchers = expect(value, message);\n(negated ? matchers.not : matchers)[name]();",
-				["expect", "name", "negated", "value", "message"],
-				{ filename: path.join(root, "lib", "expectly-typed-assertion.js") },
-			) as MatcherForwarder)
-		: null;
-	return matcherForwarder;
+function getForwarders(): Forwarders | undefined {
+	if (forwarders === undefined) {
+		const root = playwrightPackageRoot();
+		try {
+			forwarders = root ? compileForwarders(root) : null;
+		} catch {
+			// Code generation from strings can be switched off; the boxed steps need none.
+			forwarders = null;
+		}
+	}
+	return forwarders ?? undefined;
+}
+
+function compileForwarders(root: string): Forwarders {
+	const compile = (name: string, parameters: string[], body: string): unknown =>
+		compileFunction(body, parameters, { filename: path.join(root, "lib", `expectly-${name}.js`) });
+	return {
+		typed: compile(
+			"typed-assertion",
+			["expect", "name", "negated", "value", "message"],
+			"const matchers = expect(value, message);\n(negated ? matchers.not : matchers)[name]();",
+		) as MatcherForwarder,
+		// Each invocation polls on its own, so a matcher object can be reused and called concurrently.
+		poll: compile(
+			"poll-and-return",
+			// compileFunction() takes plain parameter names only, so the matcher arguments are read from `arguments`.
+			["expect", "callback", "options", "name", "negated"],
+			"let value;\n" +
+				"const poll = expect.poll(async () => {\n\tvalue = await callback();\n\treturn value;\n}, options);\n" +
+				"return (negated ? poll.not : poll)[name](...Array.prototype.slice.call(arguments, 5)).then(() => value);",
+		) as PollForwarder,
+		// Configuration (including soft) and extensions are those of the expect that is passed in.
+		pass: compile(
+			"to-pass-and-return",
+			["expect", "thisArg", "callback", "expectArgs", "options"],
+			"let value;\n" +
+				"const assertion = Reflect.apply(expect, thisArg, [async () => {\n\tvalue = await callback();\n}, ...expectArgs]);\n" +
+				"return assertion.toPass(options).then(() => value);",
+		) as PassForwarder,
+	};
 }
 
 /**
  * Runs the native matcher named `name` on `expect(value, message)`. It must stay
  * synchronous: an assertion function has to throw before the next statement runs.
  */
-function typedAssertion<TMatchers>(target: Expect<TMatchers>, name: string, negated: boolean): TypedAssertionCall {
+function typedAssertion<TMatchers>(
+	target: Expect<TMatchers>,
+	name: string,
+	negated: boolean,
+	forwarder: MatcherForwarder | undefined,
+): TypedAssertionCall {
 	// A bound function adds no stack frame of its own.
-	const forwarder = getMatcherForwarder();
 	if (forwarder) return forwarder.bind(undefined, target, name, negated);
 	// Fallback when Playwright cannot be resolved: the thrown error still points at the call.
 	return function assertTyped(value: unknown, message?: TypedAssertionMessage): void {
@@ -399,25 +502,65 @@ function typedAssertion<TMatchers>(target: Expect<TMatchers>, name: string, nega
 }
 
 /** Adds the negated type-narrowing assertions next to Playwright's asymmetric `expect.not`. */
-function proxyNot<TMatchers>(target: Expect<TMatchers>, nativeNot: unknown): object {
+function proxyNot<TMatchers>(
+	target: Expect<TMatchers>,
+	nativeNot: unknown,
+	forwarder: MatcherForwarder | undefined,
+): object {
 	return new Proxy(typeof nativeNot === "object" && nativeNot !== null ? nativeNot : {}, {
 		get(not, key, receiver) {
-			if (typeof key === "string" && TYPED_ASSERTIONS.has(key)) return typedAssertion(target, key, true);
+			if (typeof key === "string" && TYPED_ASSERTIONS.has(key)) return typedAssertion(target, key, true, forwarder);
 			return Reflect.get(not, key, receiver);
 		},
 	});
 }
 
-function proxyPollMatchers<T>(
-	matchers: object,
-	createAttempt: () => { poll: object; value: () => T },
-	negated = false,
-): object {
+/** What one `pollAndReturn()` call polls: on which expect, with which callback and options. */
+type PollRequest = {
+	target: { poll: (callback: () => unknown, options?: PollAndReturnOptions) => object };
+	callback: () => unknown;
+	options: PollAndReturnOptions;
+	forwarder: PollForwarder | undefined;
+};
+
+/**
+ * Without a forwarder (Playwright could not be located), the native poll would be reported inside this
+ * package. A boxed step then marks the user's line, and the error's stack is moved there.
+ */
+function boxedPollMatcher(
+	request: PollRequest,
+	name: string,
+	negated: boolean,
+): (...args: unknown[]) => Promise<unknown> {
+	return async function returnPolledValue(...args: unknown[]): Promise<unknown> {
+		const caller = assertionCallSite(returnPolledValue);
+		const body = (): Promise<unknown> =>
+			atCallSite(async () => {
+				let lastValue: unknown;
+				const poll = request.target.poll(async () => {
+					lastValue = await request.callback();
+					return lastValue;
+				}, request.options);
+				const assertion = negated ? (Reflect.get(poll, "not") as object) : poll;
+				const invoke = Reflect.get(assertion, name) as (...args: unknown[]) => unknown;
+				await Reflect.apply(invoke, assertion, args);
+				return lastValue;
+			}, caller.stack);
+		if (!isRunningTest()) return await body();
+		// Keep this call in the public boundary: boxing skips this frame.
+		return await test.step(`expect.pollAndReturn.${name}`, body, { box: true, location: caller.location });
+	};
+}
+
+function proxyPollMatchers(matchers: object, request: PollRequest, negated = false): object {
 	return new Proxy(matchers, {
 		get(target, key, receiver) {
 			const matcher = Reflect.get(target, key, receiver) as unknown;
 			if (key === "not") {
-				return proxyPollMatchers(matcher as object, createAttempt, !negated);
+				// Playwright's negated matchers have no `not` of their own.
+				return typeof matcher === "object" && matcher !== null
+					? proxyPollMatchers(matcher, request, !negated)
+					: matcher;
 			}
 			// Leave internal/prototype methods alone. Native Playwright matchers
 			// are own function properties on the matcher object.
@@ -426,24 +569,43 @@ function proxyPollMatchers<T>(
 				Object.prototype.hasOwnProperty.call(target, key) &&
 				typeof matcher === "function"
 			) {
-				return async function returnPolledValue(...args: unknown[]): Promise<T> {
-					const caller = assertionCallSite(returnPolledValue);
-					const body = (): Promise<T> =>
-						atCallSite(async () => {
-							const attempt = createAttempt();
-							const assertion = negated ? (Reflect.get(attempt.poll, "not") as object) : attempt.poll;
-							const invoke = Reflect.get(assertion, key) as (...args: unknown[]) => unknown;
-							await Reflect.apply(invoke, assertion, args);
-							return attempt.value();
-						}, caller.stack);
-					if (!isRunningTest()) return await body();
-					// Keep this call in the public boundary: boxing skips this frame.
-					return await test.step(`expect.pollAndReturn.${key}`, body, { box: true, location: caller.location });
-				};
+				// A bound function adds no stack frame of its own.
+				return request.forwarder
+					? request.forwarder.bind(undefined, request.target, request.callback, request.options, key, negated)
+					: boxedPollMatcher(request, key, negated);
 			}
 			return matcher;
 		},
 	});
+}
+
+/** The boxed counterpart of the `pass` forwarder; see {@link boxedPollMatcher}. */
+function boxedPassMatcher(
+	target: object,
+	thisArg: unknown,
+	callback: () => unknown,
+	expectArgs: unknown[],
+): (options?: ToPassAndReturnOptions) => Promise<unknown> {
+	return async function returnPassedValue(options?: ToPassAndReturnOptions): Promise<unknown> {
+		const caller = assertionCallSite(returnPassedValue);
+		const body = (): Promise<unknown> =>
+			atCallSite(async () => {
+				let lastSuccessfulValue: unknown;
+				const capturedCallback = async (): Promise<void> => {
+					lastSuccessfulValue = await callback();
+				};
+				// Preserve configuration (including soft) and extensions. A soft
+				// failure resolves without a successful value, like native toPass().
+				const assertion = Reflect.apply(target as (...args: unknown[]) => unknown, thisArg, [
+					capturedCallback,
+					...expectArgs,
+				]) as { toPass: (options?: ToPassAndReturnOptions) => Promise<void> };
+				await assertion.toPass(options);
+				return lastSuccessfulValue;
+			}, caller.stack);
+		if (!isRunningTest()) return await body();
+		return await test.step("expect.toPassAndReturn", body, { box: true, location: caller.location });
+	};
 }
 
 /**
@@ -463,6 +625,22 @@ function proxyPollMatchers<T>(
  * const expect = withReturn(baseExpect.extend(expectlyMatchers));
  */
 export function withReturn<TMatchers>(nativeExpect: Expect<TMatchers>): ExpectWithReturn<TMatchers> {
+	return wrapExpect(nativeExpect, true);
+}
+
+/**
+ * `withReturn()` as it works when the Playwright package cannot be located: return-aware assertions are
+ * boxed steps and type-narrowing assertions move their error's stack. Exported for this package's tests.
+ *
+ * @internal
+ */
+export function withReturnUnlocated<TMatchers>(nativeExpect: Expect<TMatchers>): ExpectWithReturn<TMatchers> {
+	return wrapExpect(nativeExpect, false);
+}
+
+function wrapExpect<TMatchers>(nativeExpect: Expect<TMatchers>, locate: boolean): ExpectWithReturn<TMatchers> {
+	// Looked up on first use, so that importing the package does not resolve or compile anything.
+	const forward = (): Forwarders | undefined => (locate ? getForwarders() : undefined);
 	return new Proxy(nativeExpect, {
 		apply(target, thisArg, args: unknown[]) {
 			const nativeMatchers = Reflect.apply(target, thisArg, args) as object;
@@ -479,25 +657,12 @@ export function withReturn<TMatchers>(nativeExpect: Expect<TMatchers>): ExpectWi
 					if (key !== "toPassAndReturn") {
 						return Reflect.get(matchers, key, receiver);
 					}
-					return async function returnPassedValue(options?: ToPassAndReturnOptions): Promise<unknown> {
-						const caller = assertionCallSite(returnPassedValue);
-						const body = (): Promise<unknown> =>
-							atCallSite(async () => {
-								let lastSuccessfulValue: unknown;
-								const capturedCallback = async (): Promise<void> => {
-									lastSuccessfulValue = await callback();
-								};
-								// Preserve configuration (including soft) and extensions. A soft
-								// failure resolves without a successful value, like native toPass().
-								const assertion = Reflect.apply(target, thisArg, [capturedCallback, ...args.slice(1)]) as {
-									toPass: (options?: ToPassAndReturnOptions) => Promise<void>;
-								};
-								await assertion.toPass(options);
-								return lastSuccessfulValue;
-							}, caller.stack);
-						if (!isRunningTest()) return await body();
-						return await test.step("expect.toPassAndReturn", body, { box: true, location: caller.location });
-					};
+					const run = callback as () => unknown;
+					// A bound function adds no stack frame of its own.
+					const forwarder = forward()?.pass;
+					return forwarder
+						? forwarder.bind(undefined, target, thisArg, run, args.slice(1))
+						: boxedPassMatcher(target, thisArg, run, args.slice(1));
 				},
 			});
 		},
@@ -507,36 +672,32 @@ export function withReturn<TMatchers>(nativeExpect: Expect<TMatchers>): ExpectWi
 					callback: () => T | Promise<T>,
 					options?: PollAndReturnOptions,
 				): PollAndReturnMatchers<T, TMatchers> => {
-					// Preserve configuration (including soft). A soft failure resolves
-					// with the last polled value, or undefined if none was produced.
-					const createAttempt = (): { poll: object; value: () => Awaited<T> } => {
-						let lastValue!: Awaited<T>;
-						const poll = target.poll(async () => {
-							lastValue = await callback();
-							return lastValue;
-						}, options);
-						return { poll, value: () => lastValue };
-					};
-					return proxyPollMatchers(target.poll(callback, options), createAttempt) as PollAndReturnMatchers<
-						T,
-						TMatchers
-					>;
+					if (typeof callback !== "function") {
+						throw new TypeError("`expect.pollAndReturn()` accepts only a function as its first argument.");
+					}
+					// The native poll matchers are only read for their names; each matcher call polls on its own.
+					return proxyPollMatchers(target.poll(callback, options), {
+						target,
+						callback,
+						options,
+						forwarder: forward()?.poll,
+					}) as PollAndReturnMatchers<T, TMatchers>;
 				};
 			}
 			if (typeof key === "string" && TYPED_ASSERTIONS.has(key)) {
-				return typedAssertion(target, key, false);
+				return typedAssertion(target, key, false, forward()?.typed);
 			}
 			if (key === "not") {
-				return proxyNot(target, Reflect.get(target, key, receiver));
+				return proxyNot(target, Reflect.get(target, key, receiver), forward()?.typed);
 			}
 			if (key === "soft") {
 				// In older Playwright (e.g. 1.40), `expect.soft` is only callable (no poll/configure/extend),
 				// so build the soft instance through configure(), as the current getter does.
-				return withReturn(target.configure({ soft: true }));
+				return wrapExpect(target.configure({ soft: true }), locate);
 			}
 			if (key === "configure" || key === "extend") {
 				const method = Reflect.get(target, key, receiver) as (...args: unknown[]) => Expect<TMatchers>;
-				return (...args: unknown[]): ExpectWithReturn<TMatchers> => withReturn(method(...args));
+				return (...args: unknown[]): ExpectWithReturn<TMatchers> => wrapExpect(method(...args), locate);
 			}
 			return Reflect.get(target, key, receiver);
 		},

@@ -371,7 +371,7 @@ const readyOrder = await expectly(async () => {
 }).toPassAndReturn({ timeout: 5_000 });
 ```
 
-Wrap your own expect with `withReturn()` to get both methods on it. Soft variants (`expectly.soft…`) record the failure and resolve with `undefined` or the last polled value.
+Wrap your own expect with `withReturn()` to get both methods on it. Soft variants (`expectly.soft…`) record the failure and resolve with `undefined` or the last polled value. Steps and failures are reported like Playwright's own `expect.poll()` and `toPass()`, at your line. `pollAndReturn(() => findUser()).toBeDefined()` resolves with a `User`, not a `User | undefined`.
 
 [📖 Options, soft assertions, types and failure locations →](./docs/RETURNING_VALUES.md)
 

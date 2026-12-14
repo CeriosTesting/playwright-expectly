@@ -77,10 +77,14 @@ test("reports failures and assertion boundaries at user call sites", () => {
 	expect(result.error, result.stderr).toBeUndefined();
 	expect(result.status, result.stderr).toBe(1);
 	const reports = JSON.parse(result.stdout) as ReportedTest[];
-	expect(reports).toHaveLength(11);
-	checkTypedAssertionReports(reports, source, path.join(fixtureDir, "cases.ts"));
+	expect(reports).toHaveLength(18);
+	const casesFile = path.join(fixtureDir, "cases.ts");
+	checkTypedAssertionReports(reports, source, casesFile);
+	checkNativeReports(reports, source, casesFile);
+	checkCallbackErrorReports(reports, source);
+	checkUnlocatedReports(reports, source, casesFile);
 	// Soft failures are recorded, the test continues, and the call resolves with what it has.
-	const softReturns: Record<string, string> = { "soft-pass": "null", "soft-poll": "1" };
+	const softReturns: Record<string, string> = { "soft-pass": "null", "soft-poll": "1", "soft-crash": "null" };
 	for (const [title, returned] of Object.entries(softReturns)) {
 		const report = reports.find((candidate) => candidate.title === title);
 		expect(report?.errors, title).toHaveLength(1);
@@ -89,22 +93,91 @@ test("reports failures and assertion boundaries at user call sites", () => {
 			{ type: "continued", description: "yes" },
 		]);
 	}
-	for (const report of reports.filter((candidate) => !candidate.title.startsWith("typed"))) {
-		const line = callLine(source, report.title);
-		const boundary = report.steps.find(
-			(step) => step.category === (report.title === "regular" ? "expect" : "test.step"),
-		);
-		expect(boundary?.location?.file).toBe(path.join(fixtureDir, "cases.ts"));
-		expect(boundary?.location?.line).toBe(line);
-		if (report.title === "success") {
-			expect(report.status).toBe("passed");
-			continue;
+});
+
+const INTERNAL_FILES = ["expectly-return.ts", "expectly-poll-and-return", "expectly-to-pass-and-return"];
+
+function firstFrame(stack: string | undefined): string | undefined {
+	return stack?.split("\n").find((text) => text.trimStart().startsWith("at "));
+}
+
+/**
+ * Return-aware assertions report exactly like the native `expect.poll()` and `toPass()`: the native step,
+ * with its native title, located at the test's line. Nothing in the report points into this package.
+ */
+function checkNativeReports(reports: ReportedTest[], source: string[], casesFile: string): void {
+	const stepTitles: Record<string, string> = {
+		regular: 'Expect "toBe"',
+		poll: 'Expect "poll toBe"',
+		negated: 'Expect "poll not toBe"',
+		pass: 'Expect "toPass"',
+		detached: 'Expect "poll toBe"',
+		success: 'Expect "poll toBe"',
+		"soft-pass": 'Expect "soft toPass"',
+		"soft-poll": 'Expect "poll soft toBe"',
+		message: "order is ready",
+		"pass-message": "callback never passed",
+	};
+	for (const [title, stepTitle] of Object.entries(stepTitles)) {
+		const report = reports.find((candidate) => candidate.title === title);
+		const line = callLine(source, title);
+		const topLevel = report?.steps.filter((step) => step.category !== "hook") ?? [];
+		expect(
+			topLevel.map((step) => [step.category, step.title]),
+			title,
+		).toEqual([["expect", stepTitle]]);
+		expect(topLevel[0].location, title).toEqual(expect.objectContaining({ file: casesFile, line }));
+		for (const step of allSteps(topLevel)) {
+			expect(step.category, title).toBe("expect");
+			expect(step.location?.file, title).toBe(casesFile);
+			expectNothingInternal(step.error?.stack, title);
 		}
-		expect(report.status).toBe("failed");
-		expect(report.errors[0].stack).toContain(`cases.ts:${line}:`);
-		expect(report.errors[0].stack).not.toContain("expectly-return.ts");
-		for (const step of allSteps(report.steps)) {
-			if (step.error?.stack) expect(step.error.stack).not.toContain("expectly-return.ts");
+		expect(report?.status, title).toBe(title === "success" ? "passed" : "failed");
+		expect(report?.errors, title).toHaveLength(title === "success" ? 0 : 1);
+		for (const error of report?.errors ?? []) {
+			expect(firstFrame(error.stack), title).toContain(`cases.ts:${line}:`);
+			expectNothingInternal(error.stack, title);
 		}
 	}
-});
+}
+
+function expectNothingInternal(stack: string | undefined, title: string): void {
+	for (const internal of INTERNAL_FILES) expect(stack ?? "", title).not.toContain(internal);
+}
+
+/** An error that the callback itself throws keeps its own stack, as with the native `expect.poll()`. */
+function checkCallbackErrorReports(reports: ReportedTest[], source: string[]): void {
+	const crashLine = source.findIndex((text) => text.includes("// crash-line")) + 1;
+	expect(crashLine).toBeGreaterThan(0);
+	for (const title of ["crash", "soft-crash"]) {
+		const report = reports.find((candidate) => candidate.title === title);
+		expect(report?.status, title).toBe("failed");
+		expect(report?.errors, title).toHaveLength(1);
+		expect(report?.errors[0].message, title).toContain("Cannot read properties of undefined");
+		expect(firstFrame(report?.errors[0].stack), title).toContain(`cases.ts:${crashLine}:`);
+		expect(report?.errors[0].location?.line, title).toBe(crashLine);
+		expect(report?.errors[0].stack, title).toContain(`cases.ts:${callLine(source, title)}:`);
+		const step = report?.steps.find((candidate) => candidate.category === "expect");
+		expect(step?.location?.line, title).toBe(callLine(source, title));
+	}
+}
+
+/**
+ * Without the Playwright package location, return-aware assertions are boxed steps at the test's line, and
+ * errors are moved there, so the failure still points at the call.
+ */
+function checkUnlocatedReports(reports: ReportedTest[], source: string[], casesFile: string): void {
+	for (const title of ["unlocated-poll", "unlocated-pass", "unlocated-typed"]) {
+		const report = reports.find((candidate) => candidate.title === title);
+		const line = callLine(source, title);
+		expect(report?.status, title).toBe("failed");
+		expect(firstFrame(report?.errors[0].stack), title).toContain(`cases.ts:${line}:`);
+		expect(report?.errors[0].stack, title).not.toContain("expectly-return.ts");
+		if (title === "unlocated-typed") continue;
+		const boundary = report?.steps.find((step) => step.category === "test.step");
+		expect(boundary?.location, title).toEqual(expect.objectContaining({ file: casesFile, line }));
+		for (const step of allSteps(report?.steps ?? [])) {
+			if (step.error?.stack) expect(step.error.stack, title).not.toContain("expectly-return.ts");
+		}
+	}
+}
