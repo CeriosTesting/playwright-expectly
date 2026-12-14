@@ -4,9 +4,11 @@ import { PollOptions } from "@cerios/playwright-expectly-core";
 import type { Expect, ExpectMatcherState } from "@playwright/test";
 import { expect as baseExpect, Locator } from "@playwright/test";
 
+import { assertExpectedString } from "../matchers/common-utils";
 import type { UrlValidationOptions, UUIDVersion } from "../matchers/text-validation-utils";
 import { matchesPattern } from "../matchers/text-validation-utils";
 import {
+	assertUUIDVersion,
 	getUUIDFormatDescription,
 	isAlphanumeric,
 	isLowerCase,
@@ -55,6 +57,7 @@ function normalizeWhitespace(text: string): string {
 export const expectlyLocatorTextMatchers = withMatcherState({
 	async toStartWith(locator: Locator, expected: string, options?: PollOptions) {
 		const assertionName = "toStartWith";
+		assertExpectedString(assertionName, expected);
 		const result = await pollInnerText(this, locator, options, (text) => text.startsWith(expected));
 		const { pass, actual } = result;
 
@@ -99,6 +102,7 @@ export const expectlyLocatorTextMatchers = withMatcherState({
 	},
 	async toEndWith(locator: Locator, expected: string, options?: PollOptions) {
 		const assertionName = "toEndWith";
+		assertExpectedString(assertionName, expected);
 		const result = await pollInnerText(this, locator, options, (text) => text.endsWith(expected));
 		const { pass, actual } = result;
 
@@ -465,6 +469,7 @@ export const expectlyLocatorTextMatchers = withMatcherState({
 	},
 	async toBeUUID(locator: Locator, version?: UUIDVersion, options?: PollOptions) {
 		const assertionName = "toBeUUID";
+		assertUUIDVersion(assertionName, version);
 		const result = await pollInnerText(this, locator, options, (text) => isValidUUID(text, version));
 		const { pass, actual } = result;
 

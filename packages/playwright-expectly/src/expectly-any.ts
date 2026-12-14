@@ -4,6 +4,7 @@ import type { Expect } from "@playwright/test";
 import type { ExpectMatcherState } from "@playwright/test";
 import { expect as baseExpect } from "@playwright/test";
 
+import { isPromiseLike } from "./matchers/common-utils";
 import { isEqual, isStrictEqual } from "./matchers/equality";
 import type { PartialMatchOptions } from "./types/matcher-types";
 
@@ -71,7 +72,7 @@ export const expectlyAnyMatchers = withMatcherState({
 		const pass = received === null || received === undefined;
 
 		const message = (): string => {
-			const hint = this.utils.matcherHint(assertionName, undefined, undefined, {
+			const hint = this.utils.matcherHint(assertionName, undefined, "", {
 				isNot: this.isNot,
 			});
 
@@ -108,7 +109,7 @@ export const expectlyAnyMatchers = withMatcherState({
 		const pass = Number.isInteger(received) || typeof received === "bigint";
 
 		const message = (): string => {
-			const hint = this.utils.matcherHint(assertionName, undefined, undefined, {
+			const hint = this.utils.matcherHint(assertionName, undefined, "", {
 				isNot: this.isNot,
 			});
 
@@ -145,7 +146,7 @@ export const expectlyAnyMatchers = withMatcherState({
 			Number.isFinite(received);
 
 		const message = (): string => {
-			const hint = this.utils.matcherHint(assertionName, undefined, undefined, {
+			const hint = this.utils.matcherHint(assertionName, undefined, "", {
 				isNot: this.isNot,
 			});
 
@@ -166,7 +167,7 @@ export const expectlyAnyMatchers = withMatcherState({
 				} else if (Number.isNaN(received)) {
 					reason = " (value is NaN)";
 				} else if (!Number.isFinite(received)) {
-					reason = " (value is Infinity)";
+					reason = ` (value is ${(received as number) > 0 ? "" : "-"}Infinity)`;
 				} else if (Number.isInteger(received)) {
 					reason = " (value is an integer)";
 				}
@@ -190,7 +191,7 @@ export const expectlyAnyMatchers = withMatcherState({
 	},
 	toBePrimitive(this: ExpectMatcherState, received: unknown): MatcherReturnType {
 		const assertionName = "toBePrimitive";
-		const receivedType = typeof received;
+		const receivedType = received === null ? "null" : typeof received;
 		const pass =
 			received === null ||
 			receivedType === "undefined" ||
@@ -201,7 +202,7 @@ export const expectlyAnyMatchers = withMatcherState({
 			receivedType === "symbol";
 
 		const message = (): string => {
-			const hint = this.utils.matcherHint(assertionName, undefined, undefined, {
+			const hint = this.utils.matcherHint(assertionName, undefined, "", {
 				isNot: this.isNot,
 			});
 
@@ -238,7 +239,7 @@ export const expectlyAnyMatchers = withMatcherState({
 		const pass = Array.isArray(received);
 
 		const message = (): string => {
-			const hint = this.utils.matcherHint(assertionName, undefined, undefined, {
+			const hint = this.utils.matcherHint(assertionName, undefined, "", {
 				isNot: this.isNot,
 			});
 
@@ -271,7 +272,7 @@ export const expectlyAnyMatchers = withMatcherState({
 		const pass = typeof received === "object" && received !== null && !Array.isArray(received);
 
 		const message = (): string => {
-			const hint = this.utils.matcherHint(assertionName, undefined, undefined, {
+			const hint = this.utils.matcherHint(assertionName, undefined, "", {
 				isNot: this.isNot,
 			});
 
@@ -384,7 +385,13 @@ export const expectlyAnyMatchers = withMatcherState({
 	toSatisfy(this: ExpectMatcherState, received: unknown, predicate: (value: unknown) => unknown): MatcherReturnType {
 		const assertionName = "toSatisfy";
 		if (typeof predicate !== "function") throw new TypeError(`${assertionName}: predicate must be a function`);
-		const pass = Boolean(predicate(received));
+		const result = predicate(received);
+		if (isPromiseLike(result)) {
+			throw new TypeError(
+				`${assertionName}: predicate must return a value synchronously, got a Promise. Await the value first and assert it with a synchronous predicate.`,
+			);
+		}
+		const pass = Boolean(result);
 		return {
 			message: () =>
 				`${this.utils.matcherHint(assertionName, undefined, "predicate", { isNot: this.isNot })}\n\n` +
@@ -422,14 +429,17 @@ export const expectlyAnyMatchers = withMatcherState({
 		const difference = isNumber ? Math.abs(received - expected) : undefined;
 		// Decimal inputs are binary approximations: 20 - 19.99 is 0.010000000000001563, which must still be
 		// within a tolerance of 0.01. Allow the rounding error of the subtraction (a few ULPs of the operands).
-		const slack = isNumber ? 4 * Number.EPSILON * Math.max(Math.abs(received), Math.abs(expected), allowed) : 0;
+		// Integers are exact, so there is no rounding to absorb (above 2^51 the slack would reach 1).
+		const exact = isNumber && Number.isInteger(received) && Number.isInteger(expected);
+		const slack =
+			isNumber && !exact ? 4 * Number.EPSILON * Math.max(Math.abs(received), Math.abs(expected), allowed) : 0;
 		const pass = difference !== undefined && difference <= allowed + slack;
 		return {
 			message: () =>
 				`${this.utils.matcherHint(assertionName, undefined, "expected", { isNot: this.isNot })}\n\n` +
 				`Expected value to ${this.isNot ? "not " : ""}be within ${label} of ${this.utils.printExpected(expected)}\n` +
 				`Received:   ${this.utils.printReceived(received)}${isNumber ? "" : " (not a finite number)"}` +
-				(difference === undefined ? "" : `\nDifference: ${formatNumber(difference)}`) +
+				(difference === undefined ? "" : `\nDifference: ${formatDifference(difference, allowed)}`) +
 				`\nAllowed:    ${label}`,
 			pass,
 			name: assertionName,
@@ -491,6 +501,12 @@ function nearAllowance(
 /** Rounds away floating-point noise such as `0.30000000000000004` for display. */
 function formatNumber(value: number): string {
 	return String(Number(value.toPrecision(12)));
+}
+
+/** Like `formatNumber`, but never rounds a difference that exceeds `allowed` down to it. */
+function formatDifference(difference: number, allowed: number): string {
+	const rounded = formatNumber(difference);
+	return difference > allowed && Number(rounded) <= allowed ? String(difference) : rounded;
 }
 
 /** Integers (numbers or BigInts) that are even or odd; other values never match either. */
@@ -1102,7 +1118,10 @@ function findPrimaryFailure(
 		};
 	}
 
-	const fallbackReports = state.arrayReports.filter((report) => report.unmatchedExpectedItems.length > 0);
+	// Only an array that contains the mismatch explains it; a plain field mismatch gets the regular diff.
+	const fallbackReports = state.arrayReports.filter(
+		(report) => report.unmatchedExpectedItems.length > 0 && pathOwnsMismatch(report.path, mismatchPath),
+	);
 	const fallbackReport = fallbackReports.sort((left, right) => right.path.length - left.path.length)[0];
 	const fallbackItem = fallbackReport?.unmatchedExpectedItems[0];
 	if (!fallbackReport || !fallbackItem) {
@@ -1334,6 +1353,12 @@ function formatPrimaryArrayFailure(
 	return sections.join("\n\n");
 }
 
+function isOutsideArrays(state: ExtractionState, mismatchPath: string | undefined): boolean {
+	return (
+		mismatchPath !== undefined && !state.arrayReports.some((report) => pathOwnsMismatch(report.path, mismatchPath))
+	);
+}
+
 function buildArrayFailureMessage(
 	matcherState: ExpectMatcherState,
 	hint: string,
@@ -1364,6 +1389,13 @@ function buildArrayFailureMessage(
 		const callLogEntries = [...primaryCallLogEntries, ...relevantDetails];
 		if (callLogEntries.length > 0) {
 			sections.push(`Call log:\n${indentBlock(callLogEntries.map((detail) => `- ${detail}`).join("\n"))}`);
+		}
+	} else if (isOutsideArrays(state, findFirstMismatchPath(actualSubset, expected, "$"))) {
+		// A plain field differs (arrays may fail too): the regular diff shows that field.
+		sections.push(matcherState.utils.printDiffOrStringify(expected, actualSubset, "Expected", "Received", true));
+
+		if (state.arrayMismatchDetails.length > 0) {
+			sections.push(`Call log:\n${indentBlock(state.arrayMismatchDetails.map((detail) => `- ${detail}`).join("\n"))}`);
 		}
 	} else {
 		sections.push(formatArraySectionItem("Expected", matcherState.utils.printExpected(expected)));
@@ -1658,14 +1690,14 @@ function extractMatchingStructure(actual: unknown, expected: unknown, state: Ext
 		// The projection is a plain object, so class instances and errors are matched by their fields only.
 		const result: Record<PropertyKey, unknown> = {};
 		for (const key of expectedKeys(expected)) {
+			let value: unknown;
 			if (hasPartialKey(actual, key)) {
-				result[key] = extractMatchingStructure(actual[key], expected[key], state, keyPath(path, key));
-			} else {
-				if (state.requireExplicitUndefinedKeyPresence && expected[key] === undefined) {
-					state.allExplicitUndefinedKeysExist = false;
-				}
-				result[key] = undefined;
+				value = extractMatchingStructure(actual[key], expected[key], state, keyPath(path, key));
+			} else if (state.requireExplicitUndefinedKeyPresence && expected[key] === undefined) {
+				state.allExplicitUndefinedKeysExist = false;
 			}
+			// Define rather than assign: assigning an own "__proto__" key would set the prototype instead.
+			Object.defineProperty(result, key, { value, enumerable: true, writable: true, configurable: true });
 		}
 		return result;
 	}

@@ -17,6 +17,7 @@ import { withReturn } from "./expectly-return";
 import { expectlyStringMatchers } from "./expectly-string";
 import { expectlyStringArrayMatchers } from "./expectly-string-array";
 import { tagMatcherOrigin } from "./matcher-origin";
+import { describeType, hasHoles } from "./matchers/common-utils";
 import type { StringOrderOptions } from "./matchers/common-utils";
 import type { UrlValidationOptions, UUIDVersion } from "./matchers/text-validation-utils";
 function isLocatorMatcherTarget(received: string | Locator): received is Locator {
@@ -120,15 +121,32 @@ function isNumberArray(received: unknown): received is number[] {
 }
 
 type ArrayMatcherReturn = MatcherReturnType;
+/** The string-array branch of a shared array matcher; anything else is neither supported element type. */
+function stringArrayOrThrow(assertionName: string, received: unknown): string[] {
+	if (Array.isArray(received) && !hasHoles(received) && received.every((value) => typeof value === "string")) {
+		return received;
+	}
+	throw new TypeError(
+		`${assertionName}: received value must be a number array or string array, got: ${describeType(received)}`,
+	);
+}
 /** Number and string arrays share these names; dispatch on the element type so messages print the right values. */
 const expectlyArrayOrderMatchers = {
 	toHaveAscendingOrder(this: ExpectMatcherState, received: unknown, options?: StringOrderOptions): ArrayMatcherReturn {
 		if (isNumberArray(received)) return expectlyNumberArrayMatchers.toHaveAscendingOrder.call(this, received);
-		return expectlyStringArrayMatchers.toHaveAscendingOrder.call(this, received as string[], options);
+		return expectlyStringArrayMatchers.toHaveAscendingOrder.call(
+			this,
+			stringArrayOrThrow("toHaveAscendingOrder", received),
+			options,
+		);
 	},
 	toHaveDescendingOrder(this: ExpectMatcherState, received: unknown, options?: StringOrderOptions): ArrayMatcherReturn {
 		if (isNumberArray(received)) return expectlyNumberArrayMatchers.toHaveDescendingOrder.call(this, received);
-		return expectlyStringArrayMatchers.toHaveDescendingOrder.call(this, received as string[], options);
+		return expectlyStringArrayMatchers.toHaveDescendingOrder.call(
+			this,
+			stringArrayOrThrow("toHaveDescendingOrder", received),
+			options,
+		);
 	},
 	toHaveStrictlyAscendingOrder(
 		this: ExpectMatcherState,
@@ -136,7 +154,11 @@ const expectlyArrayOrderMatchers = {
 		options?: StringOrderOptions,
 	): ArrayMatcherReturn {
 		if (isNumberArray(received)) return expectlyNumberArrayMatchers.toHaveStrictlyAscendingOrder.call(this, received);
-		return expectlyStringArrayMatchers.toHaveStrictlyAscendingOrder.call(this, received as string[], options);
+		return expectlyStringArrayMatchers.toHaveStrictlyAscendingOrder.call(
+			this,
+			stringArrayOrThrow("toHaveStrictlyAscendingOrder", received),
+			options,
+		);
 	},
 	toHaveStrictlyDescendingOrder(
 		this: ExpectMatcherState,
@@ -144,15 +166,22 @@ const expectlyArrayOrderMatchers = {
 		options?: StringOrderOptions,
 	): ArrayMatcherReturn {
 		if (isNumberArray(received)) return expectlyNumberArrayMatchers.toHaveStrictlyDescendingOrder.call(this, received);
-		return expectlyStringArrayMatchers.toHaveStrictlyDescendingOrder.call(this, received as string[], options);
+		return expectlyStringArrayMatchers.toHaveStrictlyDescendingOrder.call(
+			this,
+			stringArrayOrThrow("toHaveStrictlyDescendingOrder", received),
+			options,
+		);
 	},
 	toBeMonotonic(this: ExpectMatcherState, received: unknown, options?: StringOrderOptions): ArrayMatcherReturn {
 		if (isNumberArray(received)) return expectlyNumberArrayMatchers.toBeMonotonic.call(this, received);
-		return expectlyStringArrayMatchers.toBeMonotonic.call(this, received as string[], options);
+		return expectlyStringArrayMatchers.toBeMonotonic.call(this, stringArrayOrThrow("toBeMonotonic", received), options);
 	},
 	toHaveUniqueValues(this: ExpectMatcherState, received: unknown): ArrayMatcherReturn {
 		if (isNumberArray(received)) return expectlyNumberArrayMatchers.toHaveUniqueValues.call(this, received);
-		return expectlyStringArrayMatchers.toHaveUniqueValues.call(this, received as string[]);
+		return expectlyStringArrayMatchers.toHaveUniqueValues.call(
+			this,
+			stringArrayOrThrow("toHaveUniqueValues", received),
+		);
 	},
 };
 

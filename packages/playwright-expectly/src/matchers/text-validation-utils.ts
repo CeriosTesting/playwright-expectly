@@ -16,7 +16,8 @@ export function matchesPattern(text: string, pattern: RegExp): boolean {
 // Email validation: no whitespace, no leading, trailing or consecutive dots in the local part, and a domain of
 // dot-separated labels that do not start or end with a hyphen.
 const EMAIL_LOCAL_PART = /^[^\s@.]+(?:\.[^\s@.]+)*$/u;
-const DOMAIN_LABEL = /^[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?$/u;
+// Combining marks (\p{M}) occur in many scripts and in decomposed accents, but cannot start a label.
+const DOMAIN_LABEL = /^[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?$/u;
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Alphanumeric pattern (letters and numbers only)
@@ -164,6 +165,15 @@ export function isTitleCase(text: string): boolean {
 	}
 	// Only convert to title case if initial checks pass (avoid unnecessary string allocation)
 	return text === toTitleCase(text);
+}
+
+/** Throws a descriptive TypeError for a UUID version other than 1 to 8 (undefined means any version). */
+export function assertUUIDVersion(assertionName: string, version: unknown): asserts version is UUIDVersion | undefined {
+	if (version !== undefined && !(Number.isInteger(version) && (version as number) >= 1 && (version as number) <= 8)) {
+		throw new TypeError(
+			`${assertionName}: version must be an integer from 1 to 8, got: ${typeof version === "number" ? version : JSON.stringify(version)}`,
+		);
+	}
 }
 
 /**

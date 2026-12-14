@@ -19,7 +19,8 @@ export type StringOrderOptions = {
 
 /** A locale-aware comparator for the given options, or undefined for the default code-unit order. */
 export function stringComparator(options?: StringOrderOptions): Comparator<string> | undefined {
-	if (options?.numeric === undefined && options?.locale === undefined) return undefined;
+	// `numeric: false` is the default, so it alone keeps the code-unit order.
+	if (!options?.numeric && options?.locale === undefined) return undefined;
 	return new Intl.Collator(options.locale, { numeric: options.numeric ?? false }).compare;
 }
 
@@ -199,8 +200,16 @@ export function numbersClose(
 		}
 		return Math.abs(actual - expected) <= tolerance;
 	}
-	const magnitude = Math.max(1, Math.abs(actual), Math.abs(expected), context.magnitude);
+	// Relative to the values involved only: an absolute floor would absorb every difference of tiny values.
+	const magnitude = Math.max(Math.abs(actual), Math.abs(expected), context.magnitude);
 	return Math.abs(actual - expected) <= Number.EPSILON * Math.max(1, context.operations) * magnitude;
+}
+
+/** Throws a descriptive TypeError when the expected argument of a text matcher is not a string. */
+export function assertExpectedString(assertionName: string, expected: unknown): asserts expected is string {
+	if (typeof expected !== "string") {
+		throw new TypeError(`${assertionName}: expected value must be a string, got: ${describeType(expected)}`);
+	}
 }
 
 /** Throws a descriptive TypeError when a matcher receives a value of the wrong type. */
@@ -218,10 +227,10 @@ export function assertReceivedType(
 			valid = Array.isArray(received);
 			break;
 		case "number array":
-			valid = Array.isArray(received) && received.every((value) => typeof value === "number");
+			valid = Array.isArray(received) && !hasHoles(received) && received.every((value) => typeof value === "number");
 			break;
 		case "string array":
-			valid = Array.isArray(received) && received.every((value) => typeof value === "string");
+			valid = Array.isArray(received) && !hasHoles(received) && received.every((value) => typeof value === "string");
 			break;
 	}
 	if (!valid) {
@@ -229,9 +238,27 @@ export function assertReceivedType(
 	}
 }
 
-function describeType(value: unknown): string {
+/** Whether an array is sparse: `every`, `filter` and `map` skip its holes, so they would go unchecked. */
+export function hasHoles(array: readonly unknown[]): boolean {
+	for (let index = 0; index < array.length; index++) {
+		if (!(index in array)) return true;
+	}
+	return false;
+}
+
+/** Whether a value is a promise or another thenable. */
+export function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
+	return (
+		(typeof value === "object" || typeof value === "function") &&
+		value !== null &&
+		typeof (value as PromiseLike<unknown>).then === "function"
+	);
+}
+
+export function describeType(value: unknown): string {
 	if (value === null) return "null";
 	if (Array.isArray(value)) {
+		if (hasHoles(value)) return "array with holes";
 		const kinds = [...new Set(value.map((item) => (item === null ? "null" : typeof item)))];
 		return kinds.length > 0 ? `array of ${kinds.join(" | ")}` : "array";
 	}
